@@ -1,4 +1,4 @@
-<img src="https://raw.githubusercontent.com/squeezekit/vite-plugin-squeeze-3d/main/.github/brand/icon.svg" width="96" height="96" alt="" />
+<img src="https://raw.githubusercontent.com/squeezekit/vite-plugin-squeeze-3d/main/.github/brand/banner.png" width="100%" alt="Squeeze 3D: smaller glTF models at build time" />
 
 # @squeezekit/vite-plugin-squeeze-3d
 
