@@ -1,0 +1,25 @@
+# @squeezekit/vite-plugin-squeeze-3d
+
+> A Vite plugin that makes glTF models smaller at build time, for three.js, Babylon.js, PlayCanvas, PixiJS 3D and `<model-viewer>`. By default, every engine opens the new files without any setup. It can also use Meshopt and KTX2, and then connects the decoders to the engine.
+
+Install it with `npm install -D @squeezekit/vite-plugin-squeeze-3d` and add `squeeze3D()` to `plugins` in `vite.config.ts`. It needs Vite 8 or later and Node.js 26 or later, and works without options.
+
+Important details:
+
+- `mode: 'safe'` is the default and needs nothing. `'small'` gives the smallest download, and `'full'` needs the least memory on the graphics card.
+- Decoders come from the build and never from a CDN, so games also start offline.
+- Names, positions, empty nodes and extras of a model stay, so code finds them. Normal maps and roughness stay exactly the same, except with KTX2.
+- It sees models in `?url` imports, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML files and `public/`.
+- `vite dev` uses the original models.
+- Settings go into the plugin options or `SQUEEZEKIT_3D_*` environment variables. There are no command line flags.
+- The license is BUSL-1.1, not an open source license. The plugin is free for people and companies with up to US $500,000 a year and up to 50 people. Larger companies need a [license](https://github.com/squeezekit/vite-plugin-squeeze-images/blob/main/docs/license.md), from US $49 a month. A bundle covers all SqueezeKit packages, from US $99 a month.
+
+## Documentation
+
+- [Options](docs/options.md): every option with type, default and example, and the environment variables
+- [How it works](docs/how-it-works.md): the build steps, and what to know about browsers and limits
+
+## Optional
+
+- [Skill for coding assistants](skills/squeezekit-3d/SKILL.md): step-by-step instructions, included in the npm package and linked with `npx skills sync --include @squeezekit/vite-plugin-squeeze-3d`
+- [Changelog](CHANGELOG.md)

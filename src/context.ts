@@ -1,0 +1,197 @@
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import {
+  Cache,
+  defaultCacheDir,
+  digest,
+  fingerprint,
+  inSlot,
+  isInlined,
+  safeStem,
+  setOrigin,
+  type Slots,
+  type Variant,
+} from '@squeezekit/core'
+import { QUALITY_VERSION, TEXTURE_TOOLS } from '@squeezekit/core/textures'
+import { createFilter, type ResolvedConfig } from 'vite'
+import { readContainer } from './container.ts'
+import { detectEngines, ENGINES, type DecoderNeeds, type Engine } from './engines/index.ts'
+import { KTX2_TOOLS, Ktx2Encoder, packageDir, versionOf } from './ktx2.ts'
+import { squeezeModel, type ModelStats } from './model.ts'
+import { NAME, optionError, type ResolvedOptions, type Settings } from './options.ts'
+import { Report } from './report.ts'
+import { measureTexture, squeezeTexture } from './textures.ts'
+
+/** Raise this when the same options and tools give other models than before. */
+const VERSION = 1
+
+const TOOLS = [
+  ...['@gltf-transform/core', '@gltf-transform/extensions', '@gltf-transform/functions', 'meshoptimizer'].map(
+    (name) => `${name} ${versionOf(packageDir(name))}`,
+  ),
+  TEXTURE_TOOLS,
+  KTX2_TOOLS,
+]
+
+/** What the cache keeps about a model, next to its file. */
+interface Summary {
+  before: ModelStats
+  after: ModelStats
+  notes: string[]
+}
+
+/**
+ * Files that this plugin created. Somebody can use the plugin twice in one config, and an
+ * instance must not change what another one made.
+ */
+const created = new Set<string>()
+
+/** Everything that the steps of one build share. */
+export interface Context {
+  config: ResolvedConfig
+  report: Report
+  cache: Cache
+  /** The engines that need decoders. Empty when no model needs them. */
+  engines: Engine[]
+  needs: DecoderNeeds
+  /** Creates a smaller model. Without one, the original stays. */
+  squeeze(file: string): Promise<string | undefined>
+  /** Whether Vite puts a model into the script that uses it. */
+  inlines(file: string): Promise<boolean>
+  /** The files next to a `.gltf` file that it needs. */
+  resources(file: string): readonly string[]
+  close(): Promise<void>
+}
+
+/** Which decoders the models need. */
+const needsOf = (settings: Settings[]): DecoderNeeds => ({
+  meshopt: settings.some(({ geometry }) => geometry === 'meshopt'),
+  ktx2: settings.some(({ textures }) => textures === 'ktx2'),
+})
+
+/** Nobody can open these models. This is only an error when there are any. */
+function missingEngine(): Error {
+  const names = Object.keys(ENGINES).map((name) => `"${name}"`)
+  return new Error(
+    `Meshopt and KTX2 need a decoder, and your package.json has no engine that the plugin knows. ` +
+      `Set "engine" to ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or use "mode": "safe"`,
+  )
+}
+
+export function createContext(options: ResolvedOptions, config: ResolvedConfig): Context {
+  const { root } = config
+  const dir = options.cacheDir ? path.resolve(root, options.cacheDir) : defaultCacheDir(config, '3d')
+  const cache = new Cache({ dir, concurrency: options.concurrency })
+  const report = new Report(root, config.logger, options.report)
+  const engines = options.engine?.map((name) => ENGINES[name]) ?? detectEngines(root)
+  /** `'auto'` only uses Meshopt when the plugin can connect its decoder. */
+  const known = (settings: Settings): Settings =>
+    settings.geometry === 'auto'
+      ? { ...settings, geometry: engines.length > 0 ? 'meshopt' : 'quantize' }
+      : settings
+  const opaqueKtx2Only = engines.some((engine) => engine.opaqueKtx2Only)
+  const ktx2 = new Ktx2Encoder()
+
+  const accepts = createFilter(options.include, options.exclude, { resolve: root })
+  const special = options.models.map(({ pattern, settings }) => ({
+    matches: createFilter(pattern, null, { resolve: root }),
+    settings: known(settings),
+  }))
+  const { geometry, textures, maxSize } = known(options)
+  const general: Settings = { geometry, textures, maxSize }
+  const settingsFor = (file: string): Settings =>
+    special.find(({ matches }) => matches(file))?.settings ?? general
+  const all = [general, ...special.map(({ settings }) => settings)]
+  const needs = needsOf(all)
+  const blind = engines.find(({ avif }) => !avif)
+  if (blind && all.some((settings) => settings.textures === 'avif')) {
+    throw optionError(
+      `${blind.title} cannot show AVIF textures in models. Set "textures" to "webp" or "ktx2".`,
+    )
+  }
+
+  // Models can be large, so only some of them are in memory at the same time.
+  const slots: Slots = { limit: 4, active: 0, waiting: [] }
+  const models = new Map<string, Promise<string | undefined>>()
+  const resources = new Map<string, string[]>()
+
+  const run = async (file: string): Promise<string | undefined> => {
+    const container = await readContainer(file)
+    resources.set(file, container.resources)
+    const settings = settingsFor(file)
+    if (engines.length === 0 && (settings.geometry === 'meshopt' || settings.textures === 'ktx2')) {
+      throw missingEngine()
+    }
+    const { encode, chosen } = options
+    const key = digest(
+      ...container.parts,
+      fingerprint([VERSION, QUALITY_VERSION, TOOLS, settings, encode, chosen, opaqueKtx2Only]),
+    )
+    const name = `${safeStem(file, 'model')}.glb`
+    const [known, about] = await Promise.all([cache.find(key, name), cache.find(key, 'about.json')])
+    let model: Variant
+    let summary: Summary
+    if (known && about) {
+      model = known
+      summary = JSON.parse(await readFile(about.file, 'utf8')) as Summary
+    } else {
+      const tools = { cache, options, ktx2, opaqueKtx2Only }
+      const result = await squeezeModel(
+        container,
+        settings,
+        (input) => squeezeTexture(input, settings, tools),
+        async (data) => (await measureTexture(data))?.memory ?? 0,
+      )
+      summary = { before: result.before, after: result.after, notes: result.notes }
+      model = await cache.store(key, name, async () => result.data)
+      await cache.store(key, 'about.json', async () => Buffer.from(JSON.stringify(summary)))
+    }
+    created.add(path.normalize(model.file))
+    setOrigin(model.file, file)
+    report.variant(model.file, model.cached)
+    // KTX2 can need more bytes, but much less memory. A `.gltf` file only works in one piece.
+    const better =
+      model.bytes < summary.before.bytes ||
+      summary.after.memory < summary.before.memory * 0.9 ||
+      container.resources.length > 0
+    if (!better) {
+      report.optimized(file, { before: summary.before, after: summary.before, notes: [] })
+      report.skipped(report.relative(file), '', 'it cannot get smaller')
+      return undefined
+    }
+    report.optimized(file, summary)
+    return model.file
+  }
+
+  return {
+    config,
+    report,
+    cache,
+    engines: needs.meshopt || needs.ktx2 ? engines : [],
+    needs,
+    squeeze(file) {
+      if (created.has(path.normalize(file)) || !accepts(file)) return Promise.resolve(undefined)
+      let model = models.get(file)
+      if (!model) {
+        model = inSlot(slots, () => run(file)).catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : String(error)
+          const message = `Cannot change the model ${report.relative(file)}: ${reason}.`
+          if (options.onError === 'fail') {
+            throw Object.assign(new Error(message, { cause: error }), { id: file, plugin: NAME })
+          }
+          report.warn(message)
+          return undefined
+        })
+        models.set(file, model)
+      }
+      return model
+    },
+    async inlines(file) {
+      // Without its other files, a `.gltf` file is worth nothing inside of a script.
+      if (file.endsWith('.gltf')) return false
+      return isInlined(config, file)
+    },
+    resources: (file) => resources.get(file) ?? [],
+    close: () => ktx2.close(),
+  }
+}

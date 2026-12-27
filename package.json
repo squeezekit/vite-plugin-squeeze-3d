@@ -1,0 +1,100 @@
+{
+  "name": "@squeezekit/vite-plugin-squeeze-3d",
+  "version": "0.3.0",
+  "description": "Vite plugin that makes glTF models smaller at build time, for three.js, Babylon.js, PlayCanvas and PixiJS 3D.",
+  "keywords": [
+    "3d",
+    "babylonjs",
+    "glb",
+    "gltf",
+    "ktx2",
+    "meshopt",
+    "model-viewer",
+    "pixijs",
+    "playcanvas",
+    "squeezekit",
+    "three",
+    "threejs",
+    "vite",
+    "vite-plugin",
+    "webgl",
+    "webgpu"
+  ],
+  "homepage": "https://github.com/squeezekit/vite-plugin-squeeze-3d#readme",
+  "bugs": "https://github.com/squeezekit/vite-plugin-squeeze-3d/issues",
+  "license": "BUSL-1.1",
+  "author": "Enes Çağlar",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/squeezekit/vite-plugin-squeeze-3d.git"
+  },
+  "funding": "https://github.com/squeezekit/vite-plugin-squeeze-images/blob/main/docs/license.md",
+  "files": [
+    "babylon",
+    "basis",
+    "dist",
+    "docs",
+    "skills",
+    "llms.txt",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./tools": {
+      "types": "./dist/tools.d.ts",
+      "default": "./dist/tools.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vp test run",
+    "check": "vp fmt --check && vp lint && tsc -p .",
+    "fix": "vp fmt && vp lint --fix",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@squeezekit/core": "^0.3.0",
+    "ktx2-encoder": "^0.6.0",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@babylonjs/core": "^9.40.0",
+    "@babylonjs/ktx2decoder": "^9.40.0",
+    "@babylonjs/loaders": "^9.40.0",
+    "@pixi/3d": "^0.2.1",
+    "@squeezekit/vite-plugin-squeeze-fonts": "^0.3.0",
+    "@squeezekit/vite-plugin-squeeze-images": "^0.3.0",
+    "@types/node": "^26.6.12",
+    "babylonjs-ktx2decoder": "^9.40.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "pixi.js": "^8.24.0",
+    "playcanvas": "^2.25.0",
+    "three": "^0.188.0",
+    "three-stdlib": "^2.36.0",
+    "tsdown": "^0.23.12",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plus": "^1.12.0"
+  },
+  "peerDependencies": {
+    "vite": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=26.0.0"
+  }
+}

@@ -1,0 +1,71 @@
+import { Messages, count, formatBytes, type ReportLevel } from '@squeezekit/core'
+import type { Logger } from 'vite'
+import type { ModelStats } from './model.ts'
+import { NAME } from './options.ts'
+
+interface Entry {
+  before: ModelStats
+  after: ModelStats
+  notes: string[]
+}
+
+const thousands = (value: number): string =>
+  value < 10_000
+    ? String(value)
+    : value < 1e6
+      ? `${Math.round(value / 1000)}k`
+      : `${(value / 1e6).toFixed(1)}M`
+
+/** `10 kB -> 4 kB`, or only one number when nothing changed. */
+const change = (before: number, after: number, format: (value: number) => string): string =>
+  format(before) === format(after) ? format(after) : `${format(before)} -> ${format(after)}`
+
+/** Collects what happened during a build and prints it once at the end. */
+export class Report extends Messages {
+  readonly #models = new Map<string, Entry>()
+
+  constructor(root: string, logger: Pick<Logger, 'info' | 'warn'>, level: ReportLevel) {
+    super(NAME, root, logger, level)
+  }
+
+  optimized(file: string, entry: Entry): void {
+    this.#models.set(this.relative(file), entry)
+  }
+
+  print(): void {
+    if (this.level !== false && this.#models.size + this.reasons.size > 0) {
+      const entries = [...this.#models].toSorted(([a], [b]) => (a < b ? -1 : 1))
+      const sum = (when: 'before' | 'after', key: keyof ModelStats): number =>
+        entries.reduce((total, [, entry]) => total + entry[when][key], 0)
+      const lines: string[] = []
+      if (entries.length > 0) {
+        const [before, after] = [sum('before', 'bytes'), sum('after', 'bytes')]
+        const { created, cached } = this.counts
+        const difference = Math.round((after / before - 1) * 100)
+        lines.push(
+          `${count(entries.length, 'model')}, ${formatBytes(before)} -> ${formatBytes(after)} ` +
+            `(${difference > 0 ? '+' : ''}${difference}%), graphics memory ` +
+            `${change(sum('before', 'memory'), sum('after', 'memory'), formatBytes)}, ` +
+            `${created} created, ${cached} from cache`,
+        )
+      } else lines.push('no models optimized')
+      const verbose = this.level === 'verbose'
+      for (const [file, { before, after, notes }] of entries) {
+        if (!verbose && notes.length === 0) continue
+        lines.push(
+          verbose
+            ? `  ${file}  ${change(before.bytes, after.bytes, formatBytes)}, ` +
+                `memory ${change(before.memory, after.memory, formatBytes)}, ` +
+                `${change(before.triangles, after.triangles, thousands)} triangles, ` +
+                `${change(before.drawCalls, after.drawCalls, String)} draw calls`
+            : `  ${file}`,
+        )
+        for (const note of notes) lines.push(`    ${note}`)
+      }
+      if (verbose) for (const [where, reason] of this.reasons) lines.push(`  skipped ${where}: ${reason}`)
+      if (entries.length > 0 || verbose) this.info(lines.join('\n'))
+    }
+    this.#models.clear()
+    this.clear()
+  }
+}

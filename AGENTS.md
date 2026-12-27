@@ -1,0 +1,75 @@
+# Working on this repository
+
+`@squeezekit/vite-plugin-squeeze-3d` is a Vite plugin that makes glTF models smaller. This file is for people and AI agents who change it. To use it, read [README.md](README.md).
+
+## Commands
+
+```bash
+npm install
+npm test                                     # all tests
+npx vp test run test/model.test.ts           # one file
+npm run check                                # formatting, lint and types
+npm run fix                                  # fix formatting and lint
+npm run build                                # dist/, with tsdown
+node playground/build.mjs                    # compares pictures in all engines, after npm run build
+```
+
+Run `npm run check` and `npm test` before you say that something is done. After changes to geometry, textures, animations or engines, also open the pages of the playground, with WebGL and with `?webgpu`. `window.report` has the numbers.
+
+## Code
+
+| File                 | Task                                                                     |
+| -------------------- | ------------------------------------------------------------------------ |
+| `src/index.ts`       | Entry. Returns three Vite plugins: models, decoders and output           |
+| `src/options.ts`     | Option types with their editor documentation, defaults and checks        |
+| `src/context.ts`     | What the steps share in one build, the cache, and when an original stays |
+| `src/model.ts`       | The steps for one model                                                  |
+| `src/container.ts`   | Reads and writes GLB files, and replaces only their textures             |
+| `src/geometry.ts`    | Removes unused data, and shrinks triangles and animations                |
+| `src/resample.ts`    | Removes keys of animations                                               |
+| `src/textures.ts`    | What a texture is for, and how it is encoded                             |
+| `src/ktx2.ts`        | Writes and reads KTX2 files                                              |
+| `src/ktx2-worker.ts` | The KTX2 encoder, in a worker                                            |
+| `src/measure.ts`     | Counts triangles, draw calls and memory                                  |
+| `src/tools.ts`       | What `@squeezekit/vite-plugin-squeeze` uses from this package            |
+| `src/html.ts`        | Uses the smaller models in `<model-viewer>` elements                     |
+| `src/engines/`       | One file for each engine. Writes a module that connects the decoders     |
+| `src/report.ts`      | What is printed after a build                                            |
+| `basis/`             | The Basis transcoder for PlayCanvas, an unchanged copy                   |
+| `babylon/`           | The KTX2 decoder of Babylon.js, unchanged copies                         |
+| `playground/`        | Draws a model with all settings in all engines, and compares pictures    |
+
+## Rules
+
+- The license is BUSL-1.1, see [the license in simple words](https://github.com/squeezekit/vite-plugin-squeeze-images/blob/main/docs/license.md). Do not call the project open source. Do not copy code from other projects, because company licenses are sold.
+- Do not change the terms in `LICENSE` below the parameters. The Business Source License forbids it.
+- `mode: 'safe'` must work in every engine without setup.
+- Names, nodes and the space of positions stay as they are. Code of users depends on them.
+- When a model has something that is not understood, only change its textures, and say why in the report.
+- Only add dependencies that are maintained and have a permissive license, such as MIT or Apache 2.0.
+- Never delete files from the cache of a user.
+- Write short sentences in simple English.
+
+## Things that are easy to get wrong
+
+- Positions are not quantized. glTF Transform would scale nodes and add new ones to make up for it, and `nodes.Ring.geometry` would have another size. `snap` in `src/geometry.ts` rounds them instead, which costs only 9% with Meshopt.
+- Morph targets have to be floating point numbers. PixiJS 3D 0.2 shows others in their base shape.
+- PlayCanvas and others interpolate rotations with a simple formula instead of the one in glTF. `MAX_ANGLE` in `src/resample.ts` keeps keys so close that nobody sees it. `resample` of glTF Transform does not know this.
+- glTF Transform 4.5 only looks at positions to decide whether a model needs `KHR_mesh_quantization`, so `squeezeGeometry` adds it.
+- Models without normals are drawn flat. Their corners must not be shared.
+- Textures with numbers have to be lossless, and color profiles have to be ignored, as engines do. AVIF is larger than WebP without loss.
+- PixiJS 3D shows transparent KTX2 textures too bright, and PlayCanvas cannot read AVIF. `src/engines/` has these facts.
+- three.js calls `load` or `parse` of its KTX2 loader, and older or newer versions may differ. That is why the wrapper detects formats when somebody reads `workerConfig`.
+- `<model-viewer>` adds the names of the files to the place of its KTX2 transcoder. `folder` in `src/index.ts` keeps these names. The package needs another version of three.js than our tests, so `test/model-viewer.test.ts` uses a small copy of its entry. Try the real one in an own folder after changes.
+- Vite only takes over URLs of `<model-viewer>` that end with `?no-inline`. All others can belong to a server, and would stop the build.
+- Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files.
+- Babylon.js only knows `EXT_meshopt_compression`, not the newer `KHR_meshopt_compression`.
+- The KTX2 encoder prints a lot, needs one thread and takes seconds. It gives the same bytes on every run, and that must stay so.
+- Raise `VERSION` in `src/context.ts` or `src/textures.ts` when the same options give other files. While you work on it, delete the cache of the playground (`playground/dist/cache`), or you look at old files.
+- `sideEffects: false` in `package.json` also counts for files in this folder. The playground has its own `package.json`, or its pages would be empty.
+- `resolveId` replaces imports, `import.meta.glob` and URLs with `${…}`, because Vite asks for all of them. Only `new URL('…', import.meta.url)` needs a change of the code.
+- On servers, Vite leaves `new URL()` alone. `.vue` files are the exception in `transform`, because Vue names scoped styles by the code of a component.
+- Somebody can use the plugin twice. `created` in `src/context.ts` knows the files of all instances.
+- Import only types from `vite` in `@squeezekit/core`. While you develop, it can be a link, and would load a second copy of Vite.
+
+`docs/options.md` has to match `src/options.ts`. `test/docs.test.ts` checks this, and also examples and links in the documents.
