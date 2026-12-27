@@ -83,6 +83,17 @@ npx skills sync --include @squeezekit/vite-plugin-squeeze-3d
 
 There is also an [llms.txt](llms.txt) with a short summary and links to all documentation.
 
+## Roadmap
+
+Ideas for the next versions. They have no dates yet, and the order can change. If you need one of them, or something else, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
+
+- **Light and backgrounds.** Make `.hdr` and `.exr` files smaller.
+- **Fewer triangles far away.** Create simpler copies of a model for when it is small on the screen (LOD).
+- **Gaussian splats.** Make these files smaller too.
+- **More of `<model-viewer>`.** Files in `poster`, `environment-image` and `skybox-image` should work without `public/`.
+- **VRM and other extensions.** Today, only the textures of such models get smaller.
+- **Workers.** Connect the decoders there too, and not only in the page.
+
 ## Contributing
 
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
