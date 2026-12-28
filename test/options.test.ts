@@ -12,6 +12,7 @@ describe('options', () => {
       textures: 'webp',
       maxSize: 2048,
       models: [],
+      environments: [],
       engine: undefined,
       onError: 'fail',
       report: 'summary',
@@ -36,6 +37,14 @@ describe('options', () => {
     [{ engine: 'unity' }, '"engine" must be one of'],
     [{ models: { '*.glb': { encode: {} } } }, 'Unknown option for the models "*.glb" "encode"'],
     [{ models: { '*.glb': { maxSize: '1k' } } }, '"maxSize" of "*.glb" must be a positive whole number'],
+    [{ environments: [] }, '"environments" must be an object'],
+    [{ environments: { '*.hdr': 512 } }, '"environments" → "*.hdr" must be an object'],
+    [
+      { environments: { '*.hdr': { maxsize: 512 } } },
+      'Unknown option for the environment maps "*.hdr" "maxsize". Did you mean "maxSize"?',
+    ],
+    [{ environments: { '*.hdr': { maxSize: 0.5 } } }, '"maxSize" of "*.hdr" must be a positive whole number'],
+    [{ environments: { '*.hdr': { lossy: 1 } } }, '"lossy" of "*.hdr" must be'],
     [{ encode: { png: {} } }, 'Unknown format in "encode" "png"'],
     [{ onError: 'ignore' }, '"onError" must be one of'],
     [{ report: true }, '"report" must be one of'],
@@ -60,6 +69,18 @@ describe('options', () => {
       { geometry: false, textures: false, maxSize: 1024 },
       { geometry: 'meshopt', textures: 'ktx2', maxSize: 1024 },
       { geometry: 'quantize', textures: 'webp', maxSize: 64 },
+    ])
+  })
+
+  it('does not pass the size of textures on to environment maps', () => {
+    const { environments } = resolve({
+      maxSize: 512,
+      environments: { 'a.hdr': {}, 'b.exr': { maxSize: 64, lossy: undefined }, '**': { lossy: true } },
+    })
+    expect(environments).toEqual([
+      { pattern: 'a.hdr', settings: { maxSize: false, lossy: false } },
+      { pattern: 'b.exr', settings: { maxSize: 64, lossy: false } },
+      { pattern: '**', settings: { maxSize: false, lossy: true } },
     ])
   })
 

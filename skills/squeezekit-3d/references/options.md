@@ -68,26 +68,49 @@ squeeze3D({
 })
 ```
 
+### `environments`
+
+**Type:** `Record<string, EnvironmentSettings>`\
+**Default:** `{}`
+
+Settings for `.hdr` and `.exr` files, by a glob. The first glob that matches is used. Without settings, these files only get smaller when nothing is lost.
+
+- `maxSize` is the longest side in pixels. The default is `false`, which keeps every size. For light, 1024 is enough, and 512 often is too. A map that people see, as the background or in a mirror, gets blurry.
+- `lossy: true` rounds colors, so that they are easier to compress. On a screen, they change by 2 of 255 at most. Do not use it for files that contain other numbers than light, such as displacement or animations. The default is `false`.
+
+```ts
+import squeeze3D from '@squeezekit/vite-plugin-squeeze-3d'
+
+squeeze3D({
+  environments: {
+    '**/background.hdr': { lossy: true },
+    '**/*.{hdr,exr}': { maxSize: 1024, lossy: true },
+  },
+})
+```
+
+[`maxSize`](#maxsize) of the main options is only for textures of models. [How it works](how-it-works.md#light-and-backgrounds) explains more.
+
 ### `engine`
 
 **Type:** `'three' | 'babylon' | 'playcanvas' | 'pixi3d' | 'model-viewer'`, or a list of them\
 **Default:** `undefined`
 
-The engine that loads the models. Without it, the plugin looks for engines in your `package.json`, and in those of the folders above when it has none. Only Meshopt and KTX2 have to know it.
+The engine that loads the models. Without it, the plugin looks for engines in your `package.json`, and in those of the folders above when it has none. Meshopt and KTX2 have to know it. For `.exr` files, it decides which compressions are possible.
 
 ### `include`
 
 **Type:** `string | RegExp | (string | RegExp)[]`\
 **Default:** `undefined`
 
-Only change models that match. Globs are resolved from the Vite root.
+Only change models and environment maps that match. Globs are resolved from the Vite root.
 
 ### `exclude`
 
 **Type:** `string | RegExp | (string | RegExp)[]`\
 **Default:** `undefined`
 
-Never change models that match.
+Never change models and environment maps that match. `exclude: '**/*.{hdr,exr}'` leaves all light alone.
 
 ## Build
 
@@ -103,7 +126,7 @@ Settings of [sharp](https://sharp.pixelplumbing.com/api-output) for textures wit
 **Type:** `string`\
 **Default:** `undefined`
 
-Where finished models and textures are kept. Without it, this is `node_modules/.cache/squeezekit/3d`. The plugin never deletes files there.
+Where finished models, textures and environment maps are kept. Without it, this is `node_modules/.cache/squeezekit/3d`. The plugin never deletes files there.
 
 ### `concurrency`
 
@@ -117,14 +140,14 @@ How many textures are created at the same time. Without it, this is half of the 
 **Type:** `'fail' | 'warn'`\
 **Default:** `'fail'`
 
-What to do when a model cannot be read: stop the build, or print a warning and keep the file.
+What to do when a model cannot be read: stop the build, or print a warning and keep the file. An environment map that the plugin cannot read never stops the build.
 
 ### `report`
 
 **Type:** `'summary' | 'verbose' | false`\
 **Default:** `'summary'`
 
-What to print after a build. `'verbose'` lists every model with its size, its memory on the graphics card, its triangles and its draw calls.
+What to print after a build. `'verbose'` lists every model with its size, its memory on the graphics card, its triangles and its draw calls. It also lists every environment map, and says why a file stayed as it is.
 
 ## Environment variables
 

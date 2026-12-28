@@ -1,5 +1,6 @@
 import { Messages, count, formatBytes, type ReportLevel } from '@squeezekit/core'
 import type { Logger } from 'vite'
+import type { EnvironmentStats } from './environment.ts'
 import type { ModelStats } from './model.ts'
 import { NAME } from './options.ts'
 
@@ -7,6 +8,13 @@ interface Entry {
   before: ModelStats
   after: ModelStats
   notes: string[]
+}
+
+interface EnvironmentEntry {
+  before: EnvironmentStats
+  after: EnvironmentStats
+  notes: string[]
+  cached: boolean
 }
 
 const thousands = (value: number): string =>
@@ -17,12 +25,21 @@ const thousands = (value: number): string =>
       : `${(value / 1e6).toFixed(1)}M`
 
 /** `10 kB -> 4 kB`, or only one number when nothing changed. */
-const change = (before: number, after: number, format: (value: number) => string): string =>
+const change = <Value>(before: Value, after: Value, format: (value: Value) => string): string =>
   format(before) === format(after) ? format(after) : `${format(before)} -> ${format(after)}`
+
+/** `10 MB -> 7 MB (-30%)` */
+const saving = (before: number, after: number): string => {
+  const difference = Math.round((after / before - 1) * 100)
+  return `${formatBytes(before)} -> ${formatBytes(after)} (${difference > 0 ? '+' : ''}${difference}%)`
+}
+
+const sizeOf = ({ width, height }: EnvironmentStats): string => `${width}x${height}`
 
 /** Collects what happened during a build and prints it once at the end. */
 export class Report extends Messages {
   readonly #models = new Map<string, Entry>()
+  readonly #environments = new Map<string, EnvironmentEntry>()
 
   constructor(root: string, logger: Pick<Logger, 'info' | 'warn'>, level: ReportLevel) {
     super(NAME, root, logger, level)
@@ -32,8 +49,13 @@ export class Report extends Messages {
     this.#models.set(this.relative(file), entry)
   }
 
+  environment(file: string, entry: EnvironmentEntry): void {
+    this.#environments.set(this.relative(file), entry)
+  }
+
   print(): void {
-    if (this.level !== false && this.#models.size + this.reasons.size > 0) {
+    const environments = [...this.#environments].toSorted(([a], [b]) => (a < b ? -1 : 1))
+    if (this.level !== false && this.#models.size + environments.length + this.reasons.size > 0) {
       const entries = [...this.#models].toSorted(([a], [b]) => (a < b ? -1 : 1))
       const sum = (when: 'before' | 'after', key: keyof ModelStats): number =>
         entries.reduce((total, [, entry]) => total + entry[when][key], 0)
@@ -41,14 +63,12 @@ export class Report extends Messages {
       if (entries.length > 0) {
         const [before, after] = [sum('before', 'bytes'), sum('after', 'bytes')]
         const { created, cached } = this.counts
-        const difference = Math.round((after / before - 1) * 100)
         lines.push(
-          `${count(entries.length, 'model')}, ${formatBytes(before)} -> ${formatBytes(after)} ` +
-            `(${difference > 0 ? '+' : ''}${difference}%), graphics memory ` +
+          `${count(entries.length, 'model')}, ${saving(before, after)}, graphics memory ` +
             `${change(sum('before', 'memory'), sum('after', 'memory'), formatBytes)}, ` +
             `${created} created, ${cached} from cache`,
         )
-      } else lines.push('no models optimized')
+      } else if (environments.length === 0) lines.push('no models optimized')
       const verbose = this.level === 'verbose'
       for (const [file, { before, after, notes }] of entries) {
         if (!verbose && notes.length === 0) continue
@@ -62,10 +82,31 @@ export class Report extends Messages {
         )
         for (const note of notes) lines.push(`    ${note}`)
       }
+      if (environments.length > 0) {
+        const total = (when: 'before' | 'after'): number =>
+          environments.reduce((sum, [, entry]) => sum + entry[when].bytes, 0)
+        const cached = environments.filter(([, entry]) => entry.cached).length
+        lines.push(
+          `${entries.length > 0 ? '  ' : ''}${count(environments.length, 'environment map')}, ` +
+            `${saving(total('before'), total('after'))}, ` +
+            `${environments.length - cached} created, ${cached} from cache`,
+        )
+      }
+      for (const [file, { before, after, notes }] of environments) {
+        if (!verbose && notes.length === 0) continue
+        lines.push(
+          verbose
+            ? `  ${file}  ${change(before.bytes, after.bytes, formatBytes)}, ` +
+                change(sizeOf(before), sizeOf(after), String)
+            : `  ${file}`,
+        )
+        for (const note of notes) lines.push(`    ${note}`)
+      }
       if (verbose) for (const [where, reason] of this.reasons) lines.push(`  skipped ${where}: ${reason}`)
-      if (entries.length > 0 || verbose) this.info(lines.join('\n'))
+      if (entries.length + environments.length > 0 || verbose) this.info(lines.join('\n'))
     }
     this.#models.clear()
+    this.#environments.clear()
     this.clear()
   }
 }

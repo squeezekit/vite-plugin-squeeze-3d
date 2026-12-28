@@ -1,10 +1,15 @@
-// Draws every model with one engine, and compares each with the original in the same engine.
-const urls = Object.fromEntries(
-  Object.entries(import.meta.glob('./models/*.glb', { query: '?url', import: 'default', eager: true })).map(
-    ([file, url]) => [file.slice('./models/'.length, -'.glb'.length), url],
-  ),
+// Draws every file with one engine, and compares each with the original in the same engine.
+const byName = (files) =>
+  Object.fromEntries(Object.entries(files).map(([file, url]) => [file.replace(/^.+\/|\.glb$/g, ''), url]))
+const models = byName(import.meta.glob('./models/*.glb', { query: '?url', import: 'default', eager: true }))
+/** Environment maps. Not every engine reads both formats. */
+export const hdr = byName(
+  import.meta.glob('./light/*.hdr', { query: '?url', import: 'default', eager: true }),
 )
-const names = ['original', ...Object.keys(urls).filter((name) => name !== 'original')]
+export const exr = byName(
+  import.meta.glob('./light/*.exr', { query: '?url', import: 'default', eager: true }),
+)
+const isOriginal = (name) => name.startsWith('original')
 
 /** The moment of the animation in seconds, and the size of the pictures. */
 export const TIME = 0.7
@@ -35,10 +40,10 @@ function difference(a, b) {
 }
 
 /**
- * `render` loads a model and returns the canvas with its picture. The result is in `window.report`.
+ * `render` loads a file and returns the canvas with its picture. The result is in `window.report`.
  * `isWebGPU` is what the engine says, because some of them silently use WebGL instead.
  */
-export async function compare(isWebGPU, render) {
+export async function compare(isWebGPU, render, ...groups) {
   const errors = []
   const { error } = console
   console.error = (...args) => {
@@ -47,12 +52,15 @@ export async function compare(isWebGPU, render) {
   }
   const rows = []
   let original
-  for (const name of names) {
+  const files = (groups.length > 0 ? groups : [models]).flatMap((group) =>
+    Object.entries(group).toSorted(([a], [b]) => isOriginal(b) - isOriginal(a)),
+  )
+  for (const [name, url] of files) {
     errors.length = 0
     const row = { name }
     try {
-      const { picture, pixels } = copy(await Promise.race([render(urls[name]), wait(15_000)]))
-      original ??= pixels
+      const { picture, pixels } = copy(await Promise.race([render(url), wait(15_000)]))
+      if (isOriginal(name)) original = pixels
       Object.assign(row, difference(pixels, original))
       const figure = document.createElement('div')
       figure.append(`${name}: ${row.average}, ${row.large}%`, picture)

@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Worker } from 'node:worker_threads'
 import type { Pixels } from '@squeezekit/core/textures'
 import type { Ktx2Job } from './ktx2-worker.ts'
+import { Workers } from './workers.ts'
 
 /** The encoder cannot read more pixels. */
 export const MAX_PIXELS = 12 * 1024 * 1024
@@ -28,46 +28,18 @@ export const KTX2_TOOLS: string = `ktx2-encoder ${versionOf(packageDir('ktx2-enc
 
 /** Writes KTX2 files. The encoder uses one thread and takes seconds, so it runs in workers. */
 export class Ktx2Encoder {
-  readonly #idle: Worker[] = []
+  // The encoder prints a lot, so its output does not go to the terminal.
+  readonly #workers = new Workers<Ktx2Job, Uint8Array>('ktx2-worker', 'the KTX2 encoder', {
+    stdout: true,
+    stderr: true,
+  })
 
-  async encode(job: Ktx2Job): Promise<Uint8Array> {
-    const worker = this.#idle.pop() ?? this.#start()
-    // Node.js must wait for a file, but not for a worker that has nothing to do.
-    worker.ref()
-    try {
-      const file = await new Promise<Uint8Array>((done, fail) => {
-        const stopped = (code: number): void => fail(new Error(`the KTX2 encoder stopped with ${code}`))
-        worker.once('error', fail)
-        worker.once('exit', stopped)
-        worker.once('message', (answer: { file: Uint8Array } | { error: string }) => {
-          worker.off('error', fail).off('exit', stopped)
-          if ('file' in answer) done(answer.file)
-          else fail(new Error(answer.error))
-        })
-        worker.postMessage(job)
-      })
-      worker.unref()
-      this.#idle.push(worker)
-      return file
-    } catch (error) {
-      // After an error, nobody knows what state the encoder is in.
-      void worker.terminate()
-      throw error
-    }
+  encode(job: Ktx2Job): Promise<Uint8Array> {
+    return this.#workers.run(job)
   }
 
-  #start(): Worker {
-    const name = `./ktx2-worker.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`
-    // The encoder prints a lot, so its output does not go to the terminal.
-    const worker = new Worker(new URL(name, import.meta.url), { stdout: true, stderr: true })
-    worker.stdout.resume()
-    worker.stderr.resume()
-    return worker
-  }
-
-  /** Stops the workers that have nothing to do. A later file starts new ones. */
-  async close(): Promise<void> {
-    await Promise.all(this.#idle.splice(0).map((worker) => worker.terminate()))
+  close(): Promise<void> {
+    return this.#workers.close()
   }
 }
 

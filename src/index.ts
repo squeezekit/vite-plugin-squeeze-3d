@@ -19,6 +19,7 @@ import { NAME, resolveOptions, type ModelOptions } from './options.ts'
 export type {
   EncodeOptions,
   EngineName,
+  EnvironmentSettings,
   GeometryFormat,
   ModelMode,
   ModelOptions,
@@ -26,8 +27,9 @@ export type {
   TextureFormat,
 } from './options.ts'
 
-const MODEL = /\.(?:glb|gltf)$/
-const MODEL_ID = /\.(?:glb|gltf)(?:$|\?)/
+/** Models and environment maps. */
+const FILE = /\.(?:glb|gltf|hdr|exr)$/
+const FILE_ID = /\.(?:glb|gltf|hdr|exr)(?:$|\?)/
 /** Modules of the plugin that connect the decoders. */
 const WRAPPER = '\0squeeze-3d:'
 
@@ -41,9 +43,9 @@ function splitGlb(file: Uint8Array, name: string): { text: string; data: Uint8Ar
 }
 
 /**
- * Makes glTF models smaller at build time. Works with the URLs you already use: imports with
- * `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files
- * in `public/`.
+ * Makes glTF models and environment maps smaller at build time. Works with the URLs you already
+ * use: imports with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in
+ * HTML, and files in `public/`.
  * Nothing changes in dev.
  *
  * @example
@@ -60,12 +62,12 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
 
   let config: ResolvedConfig
   let context: Context
-  /** Models in HTML files, so that `vite build --watch` notices when they change. */
+  /** Files of `<model-viewer>` in HTML, so that `vite build --watch` notices when they change. */
   const inHtml = new Set<string>()
 
   const isServer = (hook: Rolldown.PluginContext): boolean => hook.environment.config.consumer === 'server'
 
-  /** Creates the model, and lets Vite build again when one of the original files changes. */
+  /** Creates the file, and lets Vite build again when one of the original files changes. */
   const squeeze = async (hook: Rolldown.PluginContext, file: string): Promise<string | undefined> => {
     const model = await context.squeeze(file)
     if (model) for (const source of [file, ...context.resources(file)]) hook.addWatchFile(source)
@@ -73,7 +75,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
   }
 
   const replacer = (hook: Rolldown.PluginContext): AssetReplacer => ({
-    pattern: MODEL,
+    pattern: FILE,
     config,
     inlines: (file) => context.inlines(file),
     replace: (file) => squeeze(hook, file),
@@ -94,13 +96,13 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
       if (this.meta.watchMode) context = createContext(resolved, config)
     },
     resolveId: {
-      filter: { id: MODEL_ID },
+      filter: { id: FILE_ID },
       handler(id, importer, hookOptions) {
         return resolveReplaced(this, [id, importer, hookOptions], replacer(this))
       },
     },
     transform: {
-      filter: { id: { exclude: /[?&](?:raw|url)\b/ }, code: /new\s+URL[\s\S]*\.(?:glb|gltf)\b/ },
+      filter: { id: { exclude: /[?&](?:raw|url)\b/ }, code: /new\s+URL[\s\S]*\.(?:glb|gltf|hdr|exr)\b/ },
       handler(code, id) {
         return transformReplaced(this, code, id, replacer(this))
       },
@@ -108,7 +110,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
     transformIndexHtml: {
       order: 'pre',
       handler: (html, { filename }) =>
-        changeModelViewers(context, html, filename, MODEL, (file) => inHtml.add(file)),
+        changeModelViewers(context, html, filename, (file) => inHtml.add(file)),
     },
     buildEnd() {
       // Vite gives us no way to do this while it reads the HTML.
@@ -188,7 +190,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
     enforce: 'post',
     async generateBundle() {
       if (isServer(this) || !this.environment.config.build.copyPublicDir) return
-      const files = await publicFiles(config, MODEL)
+      const files = await publicFiles(config, FILE)
       await Promise.all(
         files.map(async ({ file, name }) => {
           const model = await squeeze(this, file)
@@ -197,7 +199,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
           const emit = (fileName: string, source: string | Uint8Array): void =>
             void this.emitFile({ type: 'asset', fileName, source })
           const source = await readFile(model)
-          if (name.endsWith('.glb')) return emit(name, source)
+          if (!name.endsWith('.gltf')) return emit(name, source)
           const { text, data, dataName } = splitGlb(source, name)
           emit(name, text)
           emit(dataName, data)

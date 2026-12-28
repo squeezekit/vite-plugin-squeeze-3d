@@ -23,6 +23,7 @@ export const babylon: Engine = {
   title: 'Babylon.js',
   packages: ['@babylonjs/core'],
   avif: true,
+  zipNeedsCdn: true,
   imports: /(?:meshoptCompression|khronosTextureContainer2)(?:\.js)?$/,
   modules:
     /\/@babylonjs\/core\/(?:Meshes\/Compression\/meshoptCompression|Misc\/khronosTextureContainer2)\.js$/,

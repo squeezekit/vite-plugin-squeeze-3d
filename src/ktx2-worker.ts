@@ -1,5 +1,6 @@
 import { parentPort } from 'node:worker_threads'
 import { encodeToKTX2 } from 'ktx2-encoder'
+import type { Answer } from './workers.ts'
 
 /** What the encoder has to do. The pixels have four channels. */
 export interface Ktx2Job {
@@ -13,11 +14,12 @@ export interface Ktx2Job {
 }
 
 const port = parentPort!
+const answer = (message: Answer<Uint8Array>): void => port.postMessage(message)
 port.on('message', async (job: Ktx2Job) => {
   try {
     const { width, height, codec, use } = job
     const uastc = codec === 'uastc'
-    const file = await encodeToKTX2(job.pixels, {
+    const result = await encodeToKTX2(job.pixels, {
       isUASTC: uastc,
       generateMipmap: true,
       isPerceptual: use === 'color',
@@ -30,8 +32,8 @@ port.on('message', async (job: Ktx2Job) => {
       rdoQualityLevel: 1,
       imageDecoder: async (data) => ({ data, width, height }),
     })
-    port.postMessage({ file })
+    answer({ result })
   } catch (error) {
-    port.postMessage({ error: error instanceof Error ? error.message : String(error) })
+    answer({ error: error instanceof Error ? error.message : String(error) })
   }
 })

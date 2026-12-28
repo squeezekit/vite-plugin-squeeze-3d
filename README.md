@@ -2,7 +2,7 @@
 
 # @squeezekit/vite-plugin-squeeze-3d
 
-Makes the glTF models of a Vite project smaller. You load your models as always, and the build does the rest.
+Makes the glTF models and environment maps of a Vite project smaller. You load your files as always, and the build does the rest.
 
 _Part of [SqueezeKit](https://github.com/squeezekit), a family of Vite plugins that make websites lighter._
 
@@ -33,9 +33,10 @@ It needs Vite 8 or later (or Vite+) and Node.js 26 or later.
 - **Keeps your code working.** Names, positions, empty nodes and extras stay, so your code finds everything where it was.
 - **Knows textures.** Colors become WebP, and the quality goes up until details stay. Normal maps and roughness stay exactly the same.
 - **Packs `.gltf` files.** A model with many files becomes one `.glb` file.
+- **Makes light smaller too.** `.hdr` and `.exr` files keep their format, so your loader still opens them. Without any setup, nothing in the light changes.
 - **Tells you what a model costs.** Size, memory on the graphics card, triangles and draw calls.
 
-It works with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files in `public/`. `vite dev` uses the original models.
+It works with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files in `public/`. The poster, light and background of `<model-viewer>` can also be next to your page. `vite dev` uses the original files.
 
 ## Three modes
 
@@ -67,6 +68,18 @@ Measured with a model that code draws: 41,000 triangles, a skeleton, a morph tar
 
 The pictures look the same in all four engines, with WebGL and WebGPU. On a scale from 0 to 255, colors differ by 0.2 on average with `'safe'`, and by 0.6 with `'full'`.
 
+### Light and backgrounds
+
+Measured with seven `.exr` files with 2048×1024 pixels, which other programs made. They have 46 MB together.
+
+| Settings                                          | `.exr` files                                              |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| None                                              | 19% to 40% smaller, with exactly the same light           |
+| `environments: { '**/*.exr': { lossy: true } }`   | 51% to 79% smaller, and colors change by 2 of 255 at most |
+| `environments: { '**/*.exr': { maxSize: 1024 } }` | 71% to 82% smaller, for light                             |
+
+Most `.hdr` files are already packed well, and stay as they are without settings. `lossy` makes them 10% to 60% smaller, and half the size saves about 75%. [How it works](docs/how-it-works.md#light-and-backgrounds) says when to use which.
+
 ## Documentation
 
 - [All options](docs/options.md)
@@ -87,10 +100,8 @@ There is also an [llms.txt](llms.txt) with a short summary and links to all docu
 
 Ideas for the next versions. They have no dates yet, and the order can change. If you need one of them, or something else, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
 
-- **Light and backgrounds.** Make `.hdr` and `.exr` files smaller.
 - **Fewer triangles far away.** Create simpler copies of a model for when it is small on the screen (LOD).
 - **Gaussian splats.** Make these files smaller too.
-- **More of `<model-viewer>`.** Files in `poster`, `environment-image` and `skybox-image` should work without `public/`.
 - **VRM and other extensions.** Today, only the textures of such models get smaller.
 - **Workers.** Connect the decoders there too, and not only in the page.
 

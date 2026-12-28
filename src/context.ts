@@ -16,14 +16,25 @@ import { QUALITY_VERSION, TEXTURE_TOOLS } from '@squeezekit/core/textures'
 import { createFilter, type ResolvedConfig } from 'vite'
 import { readContainer } from './container.ts'
 import { detectEngines, ENGINES, type DecoderNeeds, type Engine } from './engines/index.ts'
+import type {
+  EnvironmentFormat,
+  EnvironmentJob,
+  KeptEnvironment,
+  SqueezedEnvironment,
+} from './environment.ts'
 import { KTX2_TOOLS, Ktx2Encoder, packageDir, versionOf } from './ktx2.ts'
 import { squeezeModel, type ModelStats } from './model.ts'
-import { NAME, optionError, type ResolvedOptions, type Settings } from './options.ts'
+import { LOSSLESS, NAME, optionError, type ResolvedOptions, type Settings } from './options.ts'
 import { Report } from './report.ts'
 import { measureTexture, squeezeTexture } from './textures.ts'
+import { Workers } from './workers.ts'
 
 /** Raise this when the same options and tools give other models than before. */
 const VERSION = 1
+/** The same for environment maps. */
+const ENVIRONMENT_VERSION = 1
+
+export const ENVIRONMENT = /\.(?:hdr|exr)$/
 
 const TOOLS = [
   ...['@gltf-transform/core', '@gltf-transform/extensions', '@gltf-transform/functions', 'meshoptimizer'].map(
@@ -40,6 +51,9 @@ interface Summary {
   notes: string[]
 }
 
+/** The same for an environment map. Without a new file, it only says why. */
+type EnvironmentSummary = KeptEnvironment | Omit<SqueezedEnvironment, 'data'>
+
 /**
  * Files that this plugin created. Somebody can use the plugin twice in one config, and an
  * instance must not change what another one made.
@@ -54,9 +68,9 @@ export interface Context {
   /** The engines that need decoders. Empty when no model needs them. */
   engines: Engine[]
   needs: DecoderNeeds
-  /** Creates a smaller model. Without one, the original stays. */
+  /** Creates a smaller model or environment map. Without one, the original stays. */
   squeeze(file: string): Promise<string | undefined>
-  /** Whether Vite puts a model into the script that uses it. */
+  /** Whether Vite puts a file into the script that uses it. */
   inlines(file: string): Promise<boolean>
   /** The files next to a `.gltf` file that it needs. */
   resources(file: string): readonly string[]
@@ -92,10 +106,23 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
   const opaqueKtx2Only = engines.some((engine) => engine.opaqueKtx2Only)
   const ktx2 = new Ktx2Encoder()
 
+  const environments = new Workers<EnvironmentJob, SqueezedEnvironment | KeptEnvironment>(
+    'environment-worker',
+    'the encoder for environment maps',
+  )
+  const every = (fact: 'zipNeedsCdn' | 'halfFloatLight', value: boolean): boolean =>
+    engines.length > 0 && engines.every((engine) => (engine[fact] ?? false) === value)
+  // Without a known engine, nothing may need more than before.
+  const abilities = { zip: every('zipNeedsCdn', false), cut: every('halfFloatLight', true) }
+
   const accepts = createFilter(options.include, options.exclude, { resolve: root })
   const special = options.models.map(({ pattern, settings }) => ({
     matches: createFilter(pattern, null, { resolve: root }),
     settings: known(settings),
+  }))
+  const light = options.environments.map(({ pattern, settings }) => ({
+    matches: createFilter(pattern, null, { resolve: root }),
+    settings,
   }))
   const { geometry, textures, maxSize } = known(options)
   const general: Settings = { geometry, textures, maxSize }
@@ -163,6 +190,40 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     return model.file
   }
 
+  const runEnvironment = async (file: string): Promise<string | undefined> => {
+    const chosen = light.find(({ matches }) => matches(file))?.settings
+    const settings = chosen ?? LOSSLESS
+    const content = await readFile(file)
+    const key = digest(content, fingerprint(['environment', ENVIRONMENT_VERSION, settings, abilities]))
+    const format = path.extname(file).slice(1) as EnvironmentFormat
+    const name = `${safeStem(file, 'light')}.${format}`
+    const [known, about] = await Promise.all([cache.find(key, name), cache.find(key, 'about.json')])
+    let summary = about && (JSON.parse(await readFile(about.file, 'utf8')) as EnvironmentSummary)
+    let result: Variant | undefined = known
+    if (!summary || (!('kept' in summary) && !known)) {
+      const squeezed = await environments.run({ file: content, format, settings, ...abilities })
+      if ('kept' in squeezed) summary = squeezed
+      else {
+        const { data, ...rest } = squeezed
+        summary = rest
+        result = await cache.store(key, name, async () => data)
+      }
+      const text = JSON.stringify(summary)
+      await cache.store(key, 'about.json', async () => Buffer.from(text))
+    }
+    if ('kept' in summary || !result) {
+      const { kept, unreadable } = summary as KeptEnvironment
+      // Nobody asked for a smaller file, so this must not stop a build.
+      if (unreadable && chosen) report.warn(`${report.relative(file)} stays as it is, because ${kept}.`)
+      else report.skipped('environment map', report.relative(file), kept)
+      return undefined
+    }
+    created.add(path.normalize(result.file))
+    setOrigin(result.file, file)
+    report.environment(file, { ...summary, cached: result.cached })
+    return result.file
+  }
+
   return {
     config,
     report,
@@ -173,9 +234,11 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
       if (created.has(path.normalize(file)) || !accepts(file)) return Promise.resolve(undefined)
       let model = models.get(file)
       if (!model) {
-        model = inSlot(slots, () => run(file)).catch((error: unknown) => {
+        const isLight = ENVIRONMENT.test(file)
+        model = inSlot(slots, () => (isLight ? runEnvironment(file) : run(file))).catch((error: unknown) => {
           const reason = error instanceof Error ? error.message : String(error)
-          const message = `Cannot change the model ${report.relative(file)}: ${reason}.`
+          const what = isLight ? 'environment map' : 'model'
+          const message = `Cannot change the ${what} ${report.relative(file)}: ${reason}.`
           if (options.onError === 'fail') {
             throw Object.assign(new Error(message, { cause: error }), { id: file, plugin: NAME })
           }
@@ -192,6 +255,8 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
       return isInlined(config, file)
     },
     resources: (file) => resources.get(file) ?? [],
-    close: () => ktx2.close(),
+    close: async () => {
+      await Promise.all([ktx2.close(), environments.close()])
+    },
   }
 }

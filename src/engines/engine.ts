@@ -33,6 +33,10 @@ export interface Engine {
   avif: boolean
   /** Shows transparent KTX2 textures too bright. */
   opaqueKtx2Only?: boolean
+  /** Loads a script from a CDN to open `.exr` files that use ZIP. */
+  zipNeedsCdn?: boolean
+  /** Stores light as half floats, and cuts off everything above 65,504. */
+  halfFloatLight?: boolean
   /** Imports that can lead to a module that needs a decoder. Only a first check that is fast. */
   imports: RegExp
   /** The module that needs a decoder, by its path. */

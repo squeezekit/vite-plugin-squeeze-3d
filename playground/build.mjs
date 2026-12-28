@@ -6,6 +6,7 @@ import { build, preview } from 'vite'
 import squeeze3D from '../dist/index.js'
 import { parseGlb, writeGlb } from '../src/container.ts'
 import { drawModel, glb } from '../test/drawing.ts'
+import { channelsOf, sky, writeExrLike, writeHdr } from '../test/light.ts'
 
 const root = import.meta.dirname
 const ENGINES = {
@@ -14,6 +15,10 @@ const ENGINES = {
   babylon: 'babylon',
   playcanvas: 'playcanvas',
   pixi3d: 'pixi3d',
+  // These draw environment maps.
+  'light-three': 'three',
+  'light-babylon': 'babylon',
+  'light-playcanvas': 'playcanvas',
 }
 const chosen = process.argv.slice(2)
 const names = chosen.length > 0 ? chosen : Object.keys(ENGINES)
@@ -26,6 +31,19 @@ for (const name of ['original', 'safe', 'avif', 'meshopt', 'full']) {
 const { json, data } = parseGlb(model)
 json.extensionsUsed = [...(json.extensionsUsed ?? []), 'EXAMPLE_unknown']
 await writeFile(path.join(root, 'models/unknown-extension.glb'), writeGlb(json, data))
+
+const light = sky(2048)
+const files = {
+  hdr: writeHdr(light, { flat: true }),
+  // Babylon.js would load a script from its CDN to open ZIP.
+  exr: writeExrLike(light, channelsOf(light, Float32Array), { compression: 'RLE' }),
+}
+await mkdir(path.join(root, 'light'), { recursive: true })
+for (const [format, file] of Object.entries(files)) {
+  for (const name of ['original', 'lossless', 'lossy', 'small']) {
+    await writeFile(path.join(root, `light/${name}.${format}`), file)
+  }
+}
 
 for (const name of names) {
   await build({
@@ -44,11 +62,12 @@ for (const name of names) {
     plugins: [
       squeeze3D({
         engine: ENGINES[name],
-        exclude: '**/original.glb',
+        exclude: '**/original.*',
         report: 'verbose',
         cacheDir: 'dist/cache',
+        environments: { '**/lossy.*': { lossy: true }, '**/small.*': { maxSize: 1024 } },
         models: {
-          '**/avif.glb': { textures: name === 'playcanvas' ? 'webp' : 'avif' },
+          '**/avif.glb': { textures: ENGINES[name] === 'playcanvas' ? 'webp' : 'avif' },
           '**/meshopt.glb': { geometry: 'meshopt' },
           '**/full.glb': { mode: 'full' },
         },

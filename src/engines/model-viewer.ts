@@ -7,6 +7,7 @@ export const modelViewer: Engine = {
   title: '<model-viewer>',
   packages: ['@google/model-viewer'],
   avif: true,
+  halfFloatLight: true,
   imports: /^@google\/model-viewer(?:\/|$)/,
   // The package has a version for bundlers, and others with three.js in the same file.
   modules: /\/@google\/model-viewer\/(?:lib\/model-viewer|dist\/model-viewer(?:-module)?(?:\.min)?)\.js$/,

@@ -1,6 +1,6 @@
 # Working on this repository
 
-`@squeezekit/vite-plugin-squeeze-3d` is a Vite plugin that makes glTF models smaller. This file is for people and AI agents who change it. To use it, read [README.md](README.md).
+`@squeezekit/vite-plugin-squeeze-3d` is a Vite plugin that makes glTF models and environment maps smaller. This file is for people and AI agents who change it. To use it, read [README.md](README.md).
 
 ## Commands
 
@@ -14,30 +14,37 @@ npm run build                                # dist/, with tsdown
 node playground/build.mjs                    # compares pictures in all engines, after npm run build
 ```
 
-Run `npm run check` and `npm test` before you say that something is done. After changes to geometry, textures, animations or engines, also open the pages of the playground, with WebGL and with `?webgpu`. `window.report` has the numbers.
+Run `npm run check` and `npm test` before you say that something is done. After changes to geometry, textures, animations, engines or light, also open the pages of the playground, with WebGL and with `?webgpu`. `window.report` has the numbers.
 
 ## Code
 
-| File                 | Task                                                                     |
-| -------------------- | ------------------------------------------------------------------------ |
-| `src/index.ts`       | Entry. Returns three Vite plugins: models, decoders and output           |
-| `src/options.ts`     | Option types with their editor documentation, defaults and checks        |
-| `src/context.ts`     | What the steps share in one build, the cache, and when an original stays |
-| `src/model.ts`       | The steps for one model                                                  |
-| `src/container.ts`   | Reads and writes GLB files, and replaces only their textures             |
-| `src/geometry.ts`    | Removes unused data, and shrinks triangles and animations                |
-| `src/resample.ts`    | Removes keys of animations                                               |
-| `src/textures.ts`    | What a texture is for, and how it is encoded                             |
-| `src/ktx2.ts`        | Writes and reads KTX2 files                                              |
-| `src/ktx2-worker.ts` | The KTX2 encoder, in a worker                                            |
-| `src/measure.ts`     | Counts triangles, draw calls and memory                                  |
-| `src/tools.ts`       | What `@squeezekit/vite-plugin-squeeze` uses from this package            |
-| `src/html.ts`        | Uses the smaller models in `<model-viewer>` elements                     |
-| `src/engines/`       | One file for each engine. Writes a module that connects the decoders     |
-| `src/report.ts`      | What is printed after a build                                            |
-| `basis/`             | The Basis transcoder for PlayCanvas, an unchanged copy                   |
-| `babylon/`           | The KTX2 decoder of Babylon.js, unchanged copies                         |
-| `playground/`        | Draws a model with all settings in all engines, and compares pictures    |
+| File                        | Task                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `src/index.ts`              | Entry. Returns three Vite plugins: models, decoders and output                  |
+| `src/options.ts`            | Option types with their editor documentation, defaults and checks               |
+| `src/context.ts`            | What the steps share in one build, the cache, and when an original stays        |
+| `src/model.ts`              | The steps for one model                                                         |
+| `src/container.ts`          | Reads and writes GLB files, and replaces only their textures                    |
+| `src/geometry.ts`           | Removes unused data, and shrinks triangles and animations                       |
+| `src/resample.ts`           | Removes keys of animations                                                      |
+| `src/textures.ts`           | What a texture is for, and how it is encoded                                    |
+| `src/ktx2.ts`               | Writes and reads KTX2 files                                                     |
+| `src/ktx2-worker.ts`        | The KTX2 encoder, in a worker                                                   |
+| `src/environment.ts`        | The steps for one `.hdr` or `.exr` file                                         |
+| `src/environment-worker.ts` | The same, in a worker                                                           |
+| `src/radiance.ts`           | Reads and writes `.hdr` files                                                   |
+| `src/exr.ts`                | Reads and writes `.exr` files                                                   |
+| `src/piz.ts`                | The PIZ compression of `.exr` files                                             |
+| `src/pixels.ts`             | Makes a picture with light smaller                                              |
+| `src/workers.ts`            | Starts workers, and gives them work                                             |
+| `src/measure.ts`            | Counts triangles, draw calls and memory                                         |
+| `src/tools.ts`              | What `@squeezekit/vite-plugin-squeeze` uses from this package                   |
+| `src/html.ts`               | Uses the smaller files in `<model-viewer>`, and lets Vite copy the rest         |
+| `src/engines/`              | One file for each engine. Writes a module that connects the decoders            |
+| `src/report.ts`             | What is printed after a build                                                   |
+| `basis/`                    | The Basis transcoder for PlayCanvas, an unchanged copy                          |
+| `babylon/`                  | The KTX2 decoder of Babylon.js, unchanged copies                                |
+| `playground/`               | Draws a model and light with all settings in all engines, and compares pictures |
 
 ## Rules
 
@@ -47,6 +54,7 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Names, nodes and the space of positions stay as they are. Code of users depends on them.
 - When a model has something that is not understood, only change its textures, and say why in the report.
 - Only add dependencies that are maintained and have a permissive license, such as MIT or Apache 2.0.
+- An environment map that nobody has settings for must stay exactly the same light, and must never stop a build. Many files that end with `.hdr` are something else.
 - Never delete files from the cache of a user.
 - Write short sentences in simple English.
 
@@ -62,6 +70,16 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - three.js calls `load` or `parse` of its KTX2 loader, and older or newer versions may differ. That is why the wrapper detects formats when somebody reads `workerConfig`.
 - `<model-viewer>` adds the names of the files to the place of its KTX2 transcoder. `folder` in `src/index.ts` keeps these names. The package needs another version of three.js than our tests, so `test/model-viewer.test.ts` uses a small copy of its entry. Try the real one in an own folder after changes.
 - Vite only takes over URLs of `<model-viewer>` that end with `?no-inline`. All others can belong to a server, and would stop the build.
+- `<model-viewer>` only opens a file as HDR when its URL ends with `.hdr`. A `data:` URL does not, so small files have to stay files too.
+- Babylon.js loads a script from a CDN for `.exr` files with ZIP, and cannot open tiles. `zipNeedsCdn` in `src/engines/` keeps new files away from that.
+- three.js and Babylon.js read PIZ with 32-bit arithmetic, so codes with more than 24 bits would break. `MAX_CODE_BITS` in `src/piz.ts` prevents them.
+- PIZ with exact 32-bit numbers opens six times slower than ZIP in three.js, so large files never get it.
+- three.js cuts off light above 65,504. `halfFloatLight` does the same before a picture gets smaller, or a very bright sun would give more light than before.
+- Smaller pictures of light need averages. Sharper filters give negative light around a sun.
+- `lossy` only changes numbers from 64 to 254 in `.hdr` files. One step of a smaller number is a large part of it.
+- Raise `ENVIRONMENT_VERSION` in `src/context.ts` when the same settings give other `.hdr` or `.exr` files.
+- `test/light.ts` writes its own files, and the tests read the results with the loaders of three.js and Babylon.js. Do not use the code of the plugin for either, or both sides can have the same mistake.
+- The user can have settings for `<model-viewer>` in `html.additionalAssetSources`. Vite would then ignore attributes that are only in ours, so `modelViewerConfig` combines both.
 - Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files.
 - Babylon.js only knows `EXT_meshopt_compression`, not the newer `KHR_meshopt_compression`.
 - The KTX2 encoder prints a lot, needs one thread and takes seconds. It gives the same bytes on every run, and that must stay so.

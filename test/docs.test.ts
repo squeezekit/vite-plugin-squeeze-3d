@@ -40,8 +40,12 @@ function anchors(text: string): Set<string> {
 
 describe('docs/options.md', () => {
   it('describes every option with its default', () => {
-    const { models, ...defaults } = resolveOptions({}, {})
-    const real: Record<string, unknown> = { ...defaults, models: Object.fromEntries(models.entries()) }
+    const { models, environments, ...defaults } = resolveOptions({}, {})
+    const real: Record<string, unknown> = {
+      ...defaults,
+      models: Object.fromEntries(models.entries()),
+      environments: Object.fromEntries(environments.entries()),
+    }
     const documented = options.split(/^### /m).slice(1)
     const names = documented.map((section) => /^`(\w+)`/.exec(section)![1]!)
     expect(names.toSorted()).toEqual([...OPTION_NAMES].toSorted())

@@ -31,6 +31,7 @@ export const three: Engine = {
   title: 'three.js',
   packages: ['three'],
   avif: true,
+  halfFloatLight: true,
   imports: /GLTFLoader/,
   modules: /\/(?:three\/examples\/jsm|three-stdlib)\/loaders\/GLTFLoader\.js$/,
   async wrap(original, { resolve, needs }) {

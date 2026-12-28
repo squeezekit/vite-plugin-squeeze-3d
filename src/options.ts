@@ -41,6 +41,21 @@ export interface ModelSettings {
   maxSize?: number | false
 }
 
+export interface EnvironmentSettings {
+  /**
+   * The longest side in pixels. For light, 1024 is enough, and 512 often is too. A map that people
+   * see, as the background or in a mirror, gets blurry.
+   * @default false
+   */
+  maxSize?: number | false
+  /**
+   * Rounds colors, so that they are easier to compress. On a screen, they change by 2 of 255
+   * at most. Do not use it for files that contain other numbers than light.
+   * @default false
+   */
+  lossy?: boolean
+}
+
 export interface EncodeOptions {
   /** Options of sharp for WebP. */
   webp?: WebpOptions
@@ -52,15 +67,20 @@ export interface ModelOptions extends ModelSettings {
   /** Other settings for some models, by a glob such as `'**\/hero.glb'`. The first one that matches is used. */
   models?: Record<string, ModelSettings>
   /**
+   * Settings for environment maps, by a glob such as `'**\/*.hdr'`. The first one that matches is
+   * used. Without settings, `.hdr` and `.exr` files only get smaller when nothing is lost.
+   */
+  environments?: Record<string, EnvironmentSettings>
+  /**
    * The engine that loads the models. `mode: 'full'` has to know it.
    * @default the engines in your `package.json`
    */
   engine?: EngineName | EngineName[]
   /** Settings of the encoders for textures with colors. */
   encode?: EncodeOptions
-  /** Only change models that match. */
+  /** Only change models and environment maps that match. */
   include?: FilterPattern
-  /** Never change models that match. */
+  /** Never change models and environment maps that match. */
   exclude?: FilterPattern
   /**
    * Where finished models are kept.
@@ -90,11 +110,14 @@ export interface Settings {
   maxSize: number | false
 }
 
+export type ResolvedEnvironment = Required<EnvironmentSettings>
+
 type EncodeFormat = keyof EncodeOptions
 
 export interface ResolvedOptions extends Settings {
   mode: ModelMode
   models: { pattern: string; settings: Settings }[]
+  environments: { pattern: string; settings: ResolvedEnvironment }[]
   engine: EngineName[] | undefined
   encode: Record<EncodeFormat, Record<string, unknown>>
   /** Names of settings that the user chose. The quality control must not change them. */
@@ -132,10 +155,13 @@ const DEFAULT_ENCODE = {
 }
 
 const MODEL_KEYS = ['mode', 'geometry', 'textures', 'maxSize'] as const
+/** What happens to environment maps without settings. */
+export const LOSSLESS: ResolvedEnvironment = { maxSize: false, lossy: false }
 /** The names of all options. */
 export const OPTION_NAMES: readonly string[] = [
   ...MODEL_KEYS,
   'models',
+  'environments',
   'engine',
   'encode',
   'include',
@@ -190,6 +216,19 @@ export function resolveOptions(
     }
   }
 
+  const environments: ResolvedOptions['environments'] = []
+  if (input.environments !== undefined) {
+    check.object(input.environments, '"environments"')
+    for (const [pattern, own] of Object.entries(input.environments)) {
+      check.object(own, `"environments" → "${pattern}"`)
+      check.keys(own, Object.keys(LOSSLESS), `option for the environment maps "${pattern}"`)
+      const settings: ResolvedEnvironment = { ...LOSSLESS, ...given(own) }
+      if (settings.maxSize !== false) check.positiveInteger(settings.maxSize, `"maxSize" of "${pattern}"`)
+      check.flag(settings.lossy, `"lossy" of "${pattern}"`)
+      environments.push({ pattern, settings })
+    }
+  }
+
   const engine = input.engine === undefined ? undefined : [input.engine].flat()
   for (const name of engine ?? []) check.oneOf(name, ENGINE_NAMES, '"engine"')
 
@@ -215,6 +254,7 @@ export function resolveOptions(
     mode: mode as ModelMode,
     ...settings,
     models,
+    environments,
     engine,
     encode: { webp: settingsFor('webp'), avif: settingsFor('avif') },
     chosen: { webp: Object.keys(encode.webp ?? {}), avif: Object.keys(encode.avif ?? {}) },
