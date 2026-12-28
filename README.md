@@ -2,7 +2,7 @@
 
 # @squeezekit/vite-plugin-squeeze-3d
 
-Makes the glTF models and environment maps of a Vite project smaller. You load your files as always, and the build does the rest.
+Makes the glTF models, VRM avatars and environment maps of a Vite project smaller. You load your files as always, and the build does the rest.
 
 _Part of [SqueezeKit](https://github.com/squeezekit), a family of Vite plugins that make websites lighter._
 
@@ -32,6 +32,7 @@ It needs Vite 8 or later (or Vite+) and Node.js 26 or later.
 - **Works in every engine.** The default needs no setup in three.js, Babylon.js, PlayCanvas, PixiJS 3D and `<model-viewer>`.
 - **Keeps your code working.** Names, positions, empty nodes and extras stay, so your code finds everything where it was.
 - **Knows textures.** Colors become WebP, and the quality goes up until details stay. Normal maps and roughness stay exactly the same.
+- **Makes avatars smaller.** `.vrm` and `.vrma` files keep their bones, expressions, spring bones and materials, and work with [`three-vrm`](https://github.com/pixiv/three-vrm) as before.
 - **Packs `.gltf` files.** A model with many files becomes one `.glb` file.
 - **Makes light smaller too.** `.hdr` and `.exr` files keep their format, so your loader still opens them. Without any setup, nothing in the light changes.
 - **Tells you what a model costs.** Size, memory on the graphics card, triangles and draw calls.
@@ -68,6 +69,18 @@ Measured with a model that code draws: 41,000 triangles, a skeleton, a morph tar
 
 The pictures look the same in all four engines, with WebGL and WebGPU. On a scale from 0 to 255, colors differ by 0.2 on average with `'safe'`, and by 0.6 with `'full'`.
 
+### Avatars
+
+Measured with two `.vrm` files from VRoid Studio with 16.4 and 16.9 MB, and four `.vrma` animations with 555 kB together.
+
+| Settings        | Avatars             | Animations  | Memory on the graphics card |
+| --------------- | ------------------- | ----------- | --------------------------- |
+| `mode: 'safe'`  | 76% and 81% smaller | 57% smaller | The same                    |
+| `mode: 'small'` | 82% and 84% smaller | 63% smaller | The same                    |
+| `mode: 'full'`  | 66% and 68% smaller | 63% smaller | 73% less                    |
+
+With `three-vrm`, the pictures look the same before and after, also with expressions, moving bones and swinging hair. [How it works](docs/how-it-works.md#avatars-and-other-extensions) has the details.
+
 ### Light and backgrounds
 
 Measured with seven `.exr` files with 2048×1024 pixels, which other programs made. They have 46 MB together.
@@ -102,7 +115,6 @@ Ideas for the next versions. They have no dates yet, and the order can change. I
 
 - **Fewer triangles far away.** Create simpler copies of a model for when it is small on the screen (LOD).
 - **Gaussian splats.** Make these files smaller too.
-- **VRM and other extensions.** Today, only the textures of such models get smaller.
 - **Workers.** Connect the decoders there too, and not only in the page.
 
 ## Contributing

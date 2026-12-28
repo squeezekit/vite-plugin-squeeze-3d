@@ -6,21 +6,64 @@ interface TextureJson {
   extensions?: Record<string, { source?: number } | undefined>
 }
 
+export interface BufferViewJson {
+  buffer: number
+  byteOffset?: number
+  byteLength: number
+  byteStride?: number
+  target?: number
+  extensions?: Record<
+    string,
+    { buffer?: number; byteOffset?: number; byteLength?: number; [key: string]: unknown }
+  >
+}
+
+export interface AccessorJson {
+  count: number
+  type: string
+  componentType: number
+  bufferView?: number
+  byteOffset?: number
+  normalized?: boolean
+  min?: number[]
+  max?: number[]
+  sparse?: {
+    count: number
+    indices: { bufferView: number; byteOffset?: number; componentType: number }
+    values: { bufferView: number; byteOffset?: number }
+  }
+  extensions?: Record<string, unknown>
+}
+
+export interface PrimitiveJson {
+  attributes: Record<string, number>
+  indices?: number
+  mode?: number
+  material?: number
+  targets?: Record<string, number>[]
+}
+
+export interface AnimationJson {
+  channels: { sampler: number; target: { node?: number; path: string } }[]
+  samplers: { input: number; output: number; interpolation?: string }[]
+}
+
 /** The parts of a glTF file that the plugin reads itself. */
 export interface GltfJson {
   asset: { version: string; copyright?: string }
   buffers?: { uri?: string; byteLength: number; extensions?: Record<string, unknown> }[]
-  bufferViews?: {
-    buffer: number
-    byteOffset?: number
-    byteLength: number
-    extensions?: Record<string, { buffer?: number; byteOffset?: number; byteLength?: number }>
-  }[]
+  bufferViews?: BufferViewJson[]
+  accessors?: AccessorJson[]
   images?: { uri?: string; bufferView?: number; mimeType?: string; name?: string }[]
   textures?: TextureJson[]
   materials?: Record<string, unknown>[]
+  meshes?: { primitives: PrimitiveJson[] }[]
+  skins?: { inverseBindMatrices?: number }[]
+  animations?: AnimationJson[]
+  scene?: number
   scenes?: { nodes?: number[]; children?: undefined }[]
   nodes?: { mesh?: number; children?: number[]; nodes?: undefined; extensions?: Record<string, unknown> }[]
+  extensions?: Record<string, unknown>
   extensionsUsed?: string[]
   extensionsRequired?: string[]
 }
@@ -91,7 +134,7 @@ export function writeGlb(json: GltfJson, data: Uint8Array): Buffer {
 /** Reads a `.glb` file, or a `.gltf` file with all files that belong to it. */
 export async function readContainer(file: string): Promise<Container> {
   const input = await readFile(file)
-  const isGlb = file.endsWith('.glb') || (input.length >= 4 && input.readUInt32LE(0) === MAGIC)
+  const isGlb = !file.endsWith('.gltf') || (input.length >= 4 && input.readUInt32LE(0) === MAGIC)
   const { json, data } = isGlb
     ? parseGlb(input)
     : { json: JSON.parse(input.toString().replace(/^\uFEFF/, '')) as GltfJson, data: undefined }
@@ -206,6 +249,10 @@ export function packContainer(
     texture.extensions = { ...texture.extensions, [name]: { source: texture.source! } }
     delete texture.source
     used.add(name)
+  }
+  // Extensions can refer to an image without a texture, such as the thumbnail of an avatar.
+  for (const { mimeType } of replaced.values()) {
+    if (extensions[mimeType]) used.add(extensions[mimeType])
   }
   if (used.size > 0) {
     json.extensionsUsed = [...new Set([...(json.extensionsUsed ?? []), ...used])]

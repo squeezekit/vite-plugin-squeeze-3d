@@ -110,7 +110,7 @@ Only change models and environment maps that match. Globs are resolved from the 
 **Type:** `string | RegExp | (string | RegExp)[]`\
 **Default:** `undefined`
 
-Never change models and environment maps that match. `exclude: '**/*.{hdr,exr}'` leaves all light alone.
+Never change models and environment maps that match. `exclude: '**/*.{hdr,exr}'` leaves all light alone, and `exclude: '**/*.{vrm,vrma}'` all avatars.
 
 ## Build
 
@@ -140,7 +140,7 @@ How many textures are created at the same time. Without it, this is half of the 
 **Type:** `'fail' | 'warn'`\
 **Default:** `'fail'`
 
-What to do when a model cannot be read: stop the build, or print a warning and keep the file. An environment map that the plugin cannot read never stops the build.
+What to do when a model cannot be read: stop the build, or print a warning and keep the file. An avatar (`.vrm`, `.vrma`) or an environment map that the plugin cannot read never stops the build.
 
 ### `report`
 

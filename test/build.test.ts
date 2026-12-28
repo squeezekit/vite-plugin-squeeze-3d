@@ -1,7 +1,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vite-plus/test'
-import { parseGlb } from '../src/container.ts'
+import { parseGlb, writeGlb } from '../src/container.ts'
 import { createIo, drawModel, glb } from './drawing.ts'
 import { measureModel } from '../src/tools.ts'
 import { fixture, page, problems, project, type Files } from './helpers.ts'
@@ -125,6 +125,93 @@ describe('models from scripts', () => {
     const { text } = await build({ build: { lib: { entry: 'main.js', formats: ['es'], fileName: 'lib' } } })
     const [, data] = /base64,([\w+/=]+)/.exec(await text('lib.mjs'))!
     expect(isSqueezed(Buffer.from(data!, 'base64'))).toBe(true)
+  })
+})
+
+describe('avatars', () => {
+  /** The same model as a file of a VRM app. */
+  const avatar = (extension: string): Buffer => {
+    const { json, data } = parseGlb(model)
+    json.extensionsUsed = [...(json.extensionsUsed ?? []), extension]
+    json.extensions = { [extension]: { specVersion: '1.0', humanoid: { humanBones: { hips: { node: 6 } } } } }
+    return writeGlb(json, data!)
+  }
+  const files = (): Files => ({
+    'robot.vrm': avatar('VRMC_vrm'),
+    'wave.vrma': avatar('VRMC_vrm_animation'),
+  })
+  const vrm = /\.vrma?$/
+
+  it.each([
+    ['imports', `import a from './robot.vrm?url'\nimport b from './wave.vrma?url'\nconsole.log(a, b)`],
+    [
+      'new URL()',
+      `console.log(new URL('./robot.vrm', import.meta.url).href, new URL('./wave.vrma', import.meta.url).href)`,
+    ],
+    [
+      'import.meta.glob',
+      `console.log(import.meta.glob('./*.{vrm,vrma}', { query: '?url', import: 'default', eager: true }))`,
+    ],
+  ])('makes .vrm and .vrma files smaller that are loaded with %s', async (_, code) => {
+    const { build, messages } = await fixture({ 'index.html': page(), 'main.js': code, ...files() })
+    const { files: names, read, text } = await build()
+    const models = names.filter((name) => vrm.test(name)).toSorted()
+    expect(models).toHaveLength(2)
+    expect(models[0]).toMatch(/^assets\/robot-[\w-]+\.vrm$/)
+    expect(models[1]).toMatch(/^assets\/wave-[\w-]+\.vrma$/)
+    for (const name of models) {
+      const built = await read(name)
+      expect(await problems(built)).toEqual([])
+      // Its textures alone do not save that much.
+      expect(built.length).toBeLessThan(model.length * 0.8)
+      expect(parseGlb(built).json.extensions).toMatchObject({
+        [name.endsWith('a') ? 'VRMC_vrm_animation' : 'VRMC_vrm']: { humanoid: {} },
+      })
+      expect(await text(/\.js$/)).toContain(path.basename(name))
+    }
+    expect(messages.join('\n')).toMatch(/2 models/)
+  })
+
+  it('makes them smaller in public/', async () => {
+    const { build } = await fixture({ 'index.html': page(), 'main.js': '', ...inFolder('public/a', files()) })
+    const { files: names, read } = await build()
+    expect(names.filter((name) => vrm.test(name)).toSorted()).toEqual(['a/robot.vrm', 'a/wave.vrma'])
+    expect(isSqueezed(await read('a/robot.vrm'))).toBe(true)
+  })
+
+  it('compresses their triangles when it knows the engine', async () => {
+    const { build } = await fixture(
+      { 'index.html': page(), 'main.js': '', 'public/robot.vrm': avatar('VRMC_vrm') },
+      { mode: 'small', engine: 'three' },
+    )
+    const { json } = parseGlb(await (await build()).read('robot.vrm'))
+    expect(json.extensionsRequired).toContain('EXT_meshopt_compression')
+  })
+
+  it('warns and keeps an avatar that it cannot read', async () => {
+    const secret = 'encrypted by an app'
+    const { build, messages } = await fixture({
+      'index.html': page(),
+      'main.js': `import url from './b.vrm?url'; console.log(url)`,
+      'public/a.vrm': secret,
+      'b.vrm': `${secret}${' '.repeat(5000)}`,
+    })
+    const { read, text } = await build()
+    expect(await text('a.vrm')).toBe(secret)
+    expect((await read(/b-.*\.vrm$/)).length).toBe(secret.length + 5000)
+    expect(messages.join('\n')).toContain('Cannot change the model public/a.vrm: this is not a GLB file.')
+  })
+
+  it('works twice in one config', async () => {
+    const all = {
+      'index.html': page(),
+      'main.js': `import a from './robot.vrm?url'; console.log(a)`,
+      ...files(),
+    }
+    const once = await (await fixture(all)).build()
+    const twice = await (await fixture(all, [{}, { cacheDir: 'other' }])).build()
+    expect(twice.files).toEqual(once.files)
+    expect((await twice.read(/\.vrm$/)).equals(await once.read(/\.vrm$/))).toBe(true)
   })
 })
 

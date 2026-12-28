@@ -4,6 +4,9 @@ This project follows [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- Makes `.vrm` avatars and `.vrma` animations smaller, in imports, `new URL()` and `public/`. Use `exclude: '**/*.{vrm,vrma}'` to leave them alone. See [how it works](docs/how-it-works.md#avatars-and-other-extensions)
+- Models with VRM, physics, sound and other known extensions also get smaller triangles and animations. Before, only their textures changed
+- Knows what the textures of MToon materials are for, so more of them get smaller
 - Makes `.hdr` and `.exr` files smaller, in imports, `new URL()`, `public/`, and `environment-image` and `skybox-image` of `<model-viewer>`. Without settings, their light stays exactly the same. Use `exclude: '**/*.{hdr,exr}'` to leave them alone. See [how it works](docs/how-it-works.md#light-and-backgrounds)
 - Adds the option [`environments`](docs/options.md#environments) with `maxSize` and `lossy` for these files
 - Files in `poster`, `environment-image` and `skybox-image` of `<model-viewer>` work in HTML files without `public/`. Vite copies them, gives them a name with a hash and adds your `base`. See [how it works](docs/how-it-works.md#what-to-know)

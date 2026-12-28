@@ -20,15 +20,22 @@ import type { ResolvedOptions, Settings, TextureFormat } from './options.ts'
 /** Raise this when the same options and tools give other textures than before. */
 const VERSION = 1
 
+/** The picture that shows an avatar in a list. Pages use it as an image, and not on the graphics card. */
+export const THUMBNAIL = 'thumbnail'
+
 /** Textures that people see as colors, by their name in a glTF material. */
 const COLORS = new Set([
   'baseColorTexture',
   'diffuseTexture',
   'diffuseTransmissionColorTexture',
   'emissiveTexture',
+  'matcapTexture',
+  'rimMultiplyTexture',
+  'shadeMultiplyTexture',
   'sheenColorTexture',
   'specularColorTexture',
   'specularGlossinessTexture',
+  THUMBNAIL,
 ])
 
 /** Textures with numbers for a shader. */
@@ -43,10 +50,13 @@ const DATA = new Set([
   'metallicRoughnessTexture',
   'normalTexture',
   'occlusionTexture',
+  'outlineWidthMultiplyTexture',
+  'shadingShiftTexture',
   'sheenRoughnessTexture',
   'specularTexture',
   'thicknessTexture',
   'transmissionTexture',
+  'uvAnimationMaskTexture',
 ])
 
 export const MIME: Record<TextureFormat | 'jpeg', string> = {
@@ -138,6 +148,8 @@ export async function squeezeTexture(
   if (!use) return { ...original, reason: 'its use is unknown' }
 
   let format: TextureFormat | 'jpeg' = settings.textures
+  // Browsers cannot show KTX2 as an image.
+  if (format === 'ktx2' && slots.includes(THUMBNAIL)) format = 'webp'
   let size = fitTexture(info, settings.maxSize)
   if (format === 'ktx2') {
     const fitted = fitTexture(info, settings.maxSize, 4)

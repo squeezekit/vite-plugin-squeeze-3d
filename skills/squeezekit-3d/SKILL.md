@@ -1,11 +1,11 @@
 ---
 name: squeezekit-3d
-description: Set up, configure and debug @squeezekit/vite-plugin-squeeze-3d, a Vite plugin that makes glTF and GLB models smaller at build time (quantization, Meshopt, WebP, AVIF or KTX2 textures), and also HDR and EXR environment maps. Use it when a project built with Vite or Vite+ loads 3D models or environment maps with three.js, react-three-fiber, Babylon.js, PlayCanvas, PixiJS 3D or model-viewer and they are large, slow or need too much graphics memory, and when the code mentions @squeezekit/vite-plugin-squeeze-3d or squeeze3D.
+description: Set up, configure and debug @squeezekit/vite-plugin-squeeze-3d, a Vite plugin that makes glTF, GLB and VRM models smaller at build time (quantization, Meshopt, WebP, AVIF or KTX2 textures), and also HDR and EXR environment maps. Use it when a project built with Vite or Vite+ loads 3D models, avatars or environment maps with three.js, three-vrm, react-three-fiber, Babylon.js, PlayCanvas, PixiJS 3D or model-viewer and they are large, slow or need too much graphics memory, and when the code mentions @squeezekit/vite-plugin-squeeze-3d or squeeze3D.
 ---
 
 # SqueezeKit 3D plugin
 
-`@squeezekit/vite-plugin-squeeze-3d` finds `.glb`, `.gltf`, `.hdr` and `.exr` files during `vite build` and replaces them with smaller ones. The source code and the original files stay the same.
+`@squeezekit/vite-plugin-squeeze-3d` finds `.glb`, `.gltf`, `.vrm`, `.vrma`, `.hdr` and `.exr` files during `vite build` and replaces them with smaller ones. The source code and the original files stay the same.
 
 ## Set it up
 
@@ -40,7 +40,7 @@ Start without options. The defaults suit most projects.
 | Smaller textures in the background      | `models: { '**/background/*.glb': { maxSize: 512 } }`          |
 | Leave triangles or textures alone       | `geometry: false` or `textures: false`                         |
 | An engine that is not in `package.json` | `engine: 'three'`                                              |
-| Leave a model alone                     | `exclude: '**/avatar.vrm.glb'`                                 |
+| Leave a model alone                     | `exclude: '**/avatar.vrm'`                                     |
 | Much smaller light                      | `environments: { '**/*.hdr': { maxSize: 1024, lossy: true } }` |
 | A smaller background that stays sharp   | `environments: { '**/sky.exr': { lossy: true } }`              |
 | Leave light alone                       | `exclude: '**/*.{hdr,exr}'`                                    |
@@ -55,6 +55,7 @@ Read [references/options.md](references/options.md) for every option, its type a
 - Changing the color of one mesh and seeing others change too. Equal materials are shared, so clone the material first.
 - Using a relative `src`, `poster`, `environment-image` or `skybox-image` for `<model-viewer>` in React, Vue or Svelte. Import the files there. In HTML files, relative paths work.
 - Expecting smaller posters. The plugin only lets Vite copy them.
+- Offering a smaller `.vrm` file as a download. Other programs may not open it. Suggest `exclude` for these files, and also for avatars whose license forbids changes.
 - Wondering why a `.hdr` file stays the same. Most of them are already packed well. Suggest `environments`, and ask the user whether the map is only light or also the background: `maxSize` makes a background blurry.
 - Using `lossy` for `.exr` files that are no light, such as displacement or baked animations.
 

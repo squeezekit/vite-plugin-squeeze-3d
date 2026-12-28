@@ -1,21 +1,4 @@
-import type { GltfJson } from './container.ts'
-
-interface Accessor {
-  count: number
-  type: string
-  componentType: number
-}
-interface MeshPrimitive {
-  attributes: Record<string, number>
-  indices?: number
-  mode?: number
-  targets?: Record<string, number>[]
-}
-interface Scene extends GltfJson {
-  accessors?: Accessor[]
-  meshes?: { primitives: MeshPrimitive[] }[]
-  scene?: number
-}
+import type { GltfJson, PrimitiveJson } from './container.ts'
 
 export interface Measures {
   triangles: number
@@ -25,7 +8,8 @@ export interface Measures {
   geometry: number
 }
 
-const COMPONENTS: Record<string, number> = {
+/** Numbers for each element of an accessor. */
+export const COMPONENTS: Record<string, number> = {
   SCALAR: 1,
   VEC2: 2,
   VEC3: 3,
@@ -34,15 +18,17 @@ const COMPONENTS: Record<string, number> = {
   MAT3: 9,
   MAT4: 16,
 }
+/** Bytes for each number. */
 const BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }
-const TRIANGLES = 4
+/** The mode of a mesh that a file does not have to name. */
+export const TRIANGLES = 4
 
 /** Counts what an engine has to draw for the scene of a model. */
-export function measure(input: GltfJson): Measures {
-  const { accessors = [], meshes = [], nodes = [], scenes = [], scene = 0 } = input as Scene
-  const corners = ({ indices, attributes }: MeshPrimitive): number =>
+export function measure(json: GltfJson): Measures {
+  const { accessors = [], meshes = [], nodes = [], scenes = [], scene = 0 } = json
+  const corners = ({ indices, attributes }: PrimitiveJson): number =>
     accessors[indices ?? attributes['POSITION'] ?? -1]?.count ?? 0
-  const trianglesOf = (primitive: MeshPrimitive): number => {
+  const trianglesOf = (primitive: PrimitiveJson): number => {
     const { mode = TRIANGLES } = primitive
     if (mode < TRIANGLES) return 0
     const count = corners(primitive)

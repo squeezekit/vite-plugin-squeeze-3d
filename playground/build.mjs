@@ -23,14 +23,27 @@ const ENGINES = {
 const chosen = process.argv.slice(2)
 const names = chosen.length > 0 ? chosen : Object.keys(ENGINES)
 
-const model = await glb(drawModel({ size: 512, detail: 64 }))
+const drawing = await drawModel({ size: 512, detail: 64 })
+for (const mesh of drawing.getRoot().listMeshes()) {
+  for (const target of mesh.listPrimitives().flatMap((primitive) => primitive.listTargets())) {
+    // Most vertices of a face do not move, and the plugin does not store these for avatars.
+    const accessor = target.getAttribute('POSITION')
+    accessor.setArray(accessor.getArray().map((value, i) => (i % 12 < 9 ? 0 : value * 2)))
+  }
+}
+const model = await glb(drawing)
 await mkdir(path.join(root, 'models'), { recursive: true })
 for (const name of ['original', 'safe', 'avif', 'meshopt', 'full']) {
   await writeFile(path.join(root, `models/${name}.glb`), model)
 }
 const { json, data } = parseGlb(model)
-json.extensionsUsed = [...(json.extensionsUsed ?? []), 'EXAMPLE_unknown']
-await writeFile(path.join(root, 'models/unknown-extension.glb'), writeGlb(json, data))
+const withExtension = (name) =>
+  writeGlb({ ...json, extensionsUsed: [...(json.extensionsUsed ?? []), name] }, data)
+await writeFile(path.join(root, 'models/unknown-extension.glb'), withExtension('EXAMPLE_unknown'))
+// Everything keeps its number in these.
+for (const name of ['avatar', 'avatar-meshopt']) {
+  await writeFile(path.join(root, `models/${name}.glb`), withExtension('VRMC_vrm'))
+}
 
 const light = sky(2048)
 const files = {
@@ -68,7 +81,8 @@ for (const name of names) {
         environments: { '**/lossy.*': { lossy: true }, '**/small.*': { maxSize: 1024 } },
         models: {
           '**/avif.glb': { textures: ENGINES[name] === 'playcanvas' ? 'webp' : 'avif' },
-          '**/meshopt.glb': { geometry: 'meshopt' },
+          '**/{meshopt,avatar-meshopt}.glb': { geometry: 'meshopt' },
+          '**/avatar.glb': { geometry: 'quantize' },
           '**/full.glb': { mode: 'full' },
         },
       }),

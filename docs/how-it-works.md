@@ -1,13 +1,29 @@
 # How it works
 
-1. **Find models.** The plugin sees `.glb` and `.gltf` files in imports with `?url`, in `import.meta.glob`, in `new URL('./robot.glb', import.meta.url)`, in `<model-viewer>` elements of HTML files, and in `public/`.
-2. **Clean up.** It removes data that nothing uses, and data that is stored twice. Names, empty nodes, extras and materials stay, because your code can look for them.
+1. **Find models.** The plugin sees `.glb`, `.gltf`, `.vrm` and `.vrma` files in imports with `?url`, in `import.meta.glob`, in `new URL('./robot.glb', import.meta.url)`, in `<model-viewer>` elements of HTML files, and in `public/`.
+2. **Clean up.** It removes data that nothing uses, and data that is stored twice. Names, empty nodes, extras and materials stay, because your code can look for them. [Avatars](#avatars-and-other-extensions) keep all of their parts.
 3. **Shrink triangles.** Normals, tangents, texture coordinates, colors and weights get smaller numbers. Positions keep their size and place, so `model.nodes.Ring.geometry`, physics and instancing work as before.
 4. **Shrink animations.** Keys that an engine can calculate from others are removed. The movement stays the same, also in engines that calculate rotations in a simpler way than glTF asks for.
 5. **Encode textures.** What a material uses as colors may lose a little, and the quality goes up until details stay. Normal maps, roughness and other numbers stay exactly the same, except with KTX2.
 6. **Write one file.** A `.gltf` file with its `.bin` file and textures becomes one `.glb` file. The result goes to a cache, so the next build is fast. A new file is only used when it is smaller, or needs much less memory.
 
 Nothing changes in `vite dev`.
+
+## Avatars and other extensions
+
+VRM adds bones, expressions, spring bones and toon materials to a glTF file. It refers to nodes, vertices, morph targets, materials and textures by their number. So the plugin works in another way here: **every number stays**, and only the way to store the data changes.
+
+- Nothing is removed, joined or sorted. An unused texture stays, too.
+- Morph targets only store the vertices that move. This saves most in avatars, because a face often has more than 50 morph targets, and each moves a small part.
+- Animations in `.vrma` files lose keys that an engine can calculate.
+- Toon materials, outlines and the first-person view look the same, and spring bones swing in the same way.
+- The thumbnail of an avatar becomes WebP, also with `mode: 'full'`, because pages show it as an image.
+
+`three-vrm` opens the new files without any setup, and the plugin connects the decoders for `'small'` and `'full'`. VRM 0.x and 1.0 both work. An avatar that the plugin cannot read, for example because an app has encrypted it, stays as it is with a warning.
+
+**Downloads.** Other programs may not open the new files, because they need WebP or Meshopt. If people can download an avatar from your page to use it somewhere else, use [`exclude`](options.md#exclude) for it.
+
+**Other extensions.** The same way works for models with `KHR_animation_pointer`, `KHR_audio_emitter`, `KHR_interactivity`, `KHR_physics_rigid_bodies`, `MSFT_lod`, `CESIUM_primitive_outline`, and the extensions of OMI and Godot. Sounds and other data in the file stay exactly the same. If a model uses an extension that the plugin does not know, only its textures change, and the report names the extension. If you need one, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
 
 ## Light and backgrounds
 
@@ -58,10 +74,10 @@ Write paths that are relative or start with `/`. Aliases such as `@/robot.glb` d
 
 **`.gltf` files in `public/`.** They keep their URL and get a new `.bin` file. The files that they used before stay in the output, because something else may need them.
 
-**Models that are only partly changed.** If triangles are already compressed with Draco or Meshopt, or a model uses an extension that the plugin does not know, such as VRM, only its textures change. The same is true when some nodes are in no scene. The report says so.
+**Models that are only partly changed.** If triangles are already compressed with Draco or Meshopt, or a model uses an [extension](#avatars-and-other-extensions) that the plugin does not know, only its textures change. The same is true when some nodes are in no scene. The report says so.
 
 **Workers.** Models work in workers, but decoders are only connected in the page itself.
 
 **Small models.** Vite puts files under 4 kB into the script. The plugin leaves them alone.
 
-**Licenses of models.** The new files keep the copyright text of a model. Some licenses forbid changed files. Use [`exclude`](options.md#exclude) for these.
+**Licenses of models.** The new files keep the copyright text of a model. Some licenses forbid changed files. Avatars with VRM 1.0 say it in `modification` in their `meta`, and the plugin does not check it. Use [`exclude`](options.md#exclude) for these.

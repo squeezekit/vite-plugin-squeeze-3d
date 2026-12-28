@@ -27,9 +27,9 @@ export type {
   TextureFormat,
 } from './options.ts'
 
-/** Models and environment maps. */
-const FILE = /\.(?:glb|gltf|hdr|exr)$/
-const FILE_ID = /\.(?:glb|gltf|hdr|exr)(?:$|\?)/
+/** Models, avatars and environment maps. */
+const FILE = /\.(?:glb|gltf|vrma?|hdr|exr)$/
+const FILE_ID = /\.(?:glb|gltf|vrma?|hdr|exr)(?:$|\?)/
 /** Modules of the plugin that connect the decoders. */
 const WRAPPER = '\0squeeze-3d:'
 
@@ -102,7 +102,10 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
       },
     },
     transform: {
-      filter: { id: { exclude: /[?&](?:raw|url)\b/ }, code: /new\s+URL[\s\S]*\.(?:glb|gltf|hdr|exr)\b/ },
+      filter: {
+        id: { exclude: /[?&](?:raw|url)\b/ },
+        code: /new\s+URL[\s\S]*\.(?:glb|gltf|vrma?|hdr|exr)\b/,
+      },
       handler(code, id) {
         return transformReplaced(this, code, id, replacer(this))
       },

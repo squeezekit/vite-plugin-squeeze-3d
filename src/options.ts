@@ -94,6 +94,7 @@ export interface ModelOptions extends ModelSettings {
   concurrency?: number
   /**
    * What to do when a model cannot be read: stop the build, or print a warning and keep the file.
+   * An avatar or an environment map never stops the build.
    * @default 'fail'
    */
   onError?: 'fail' | 'warn'

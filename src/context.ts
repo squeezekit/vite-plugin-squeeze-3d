@@ -22,6 +22,7 @@ import type {
   KeptEnvironment,
   SqueezedEnvironment,
 } from './environment.ts'
+import { needsNumbers } from './extensions.ts'
 import { KTX2_TOOLS, Ktx2Encoder, packageDir, versionOf } from './ktx2.ts'
 import { squeezeModel, type ModelStats } from './model.ts'
 import { LOSSLESS, NAME, optionError, type ResolvedOptions, type Settings } from './options.ts'
@@ -31,10 +32,14 @@ import { Workers } from './workers.ts'
 
 /** Raise this when the same options and tools give other models than before. */
 const VERSION = 1
+/** The same for models that change in place, because of an extension such as VRM. */
+const IN_PLACE_VERSION = 1
 /** The same for environment maps. */
 const ENVIRONMENT_VERSION = 1
 
 export const ENVIRONMENT = /\.(?:hdr|exr)$/
+/** Avatars, and animations for them. They are `.glb` files with another name. */
+const AVATAR = /\.vrma?$/
 
 const TOOLS = [
   ...['@gltf-transform/core', '@gltf-transform/extensions', '@gltf-transform/functions', 'meshoptimizer'].map(
@@ -153,8 +158,9 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     const key = digest(
       ...container.parts,
       fingerprint([VERSION, QUALITY_VERSION, TOOLS, settings, encode, chosen, opaqueKtx2Only]),
+      ...(needsNumbers(container.json) ? [fingerprint(['numbers', IN_PLACE_VERSION])] : []),
     )
-    const name = `${safeStem(file, 'model')}.glb`
+    const name = `${safeStem(file, 'model')}${AVATAR.test(file) ? path.extname(file) : '.glb'}`
     const [known, about] = await Promise.all([cache.find(key, name), cache.find(key, 'about.json')])
     let model: Variant
     let summary: Summary
@@ -239,7 +245,8 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
           const reason = error instanceof Error ? error.message : String(error)
           const what = isLight ? 'environment map' : 'model'
           const message = `Cannot change the ${what} ${report.relative(file)}: ${reason}.`
-          if (options.onError === 'fail') {
+          // Avatars can be encrypted for one app, and nobody asked for smaller ones.
+          if (options.onError === 'fail' && !AVATAR.test(file)) {
             throw Object.assign(new Error(message, { cause: error }), { id: file, plugin: NAME })
           }
           report.warn(message)

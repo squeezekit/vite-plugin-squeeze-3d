@@ -26,6 +26,9 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 | `src/model.ts`              | The steps for one model                                                         |
 | `src/container.ts`          | Reads and writes GLB files, and replaces only their textures                    |
 | `src/geometry.ts`           | Removes unused data, and shrinks triangles and animations                       |
+| `src/extensions.ts`         | Which extensions are known, and which data of a file belongs to them            |
+| `src/in-place.ts`           | Shrinks avatars and others in which every number has to stay                    |
+| `src/accessors.ts`          | Reads and writes accessors and buffer views for `src/in-place.ts`               |
 | `src/resample.ts`           | Removes keys of animations                                                      |
 | `src/textures.ts`           | What a texture is for, and how it is encoded                                    |
 | `src/ktx2.ts`               | Writes and reads KTX2 files                                                     |
@@ -54,6 +57,8 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Names, nodes and the space of positions stay as they are. Code of users depends on them.
 - When a model has something that is not understood, only change its textures, and say why in the report.
 - Only add dependencies that are maintained and have a permissive license, such as MIT or Apache 2.0.
+- Extensions such as VRM refer to nodes, vertices, morph targets and accessors by number. For models with an extension in `NUMBERS` of `src/extensions.ts`, no number may change. Read the schema of an extension before you add it there.
+- `.vrm` and `.vrma` files must never stop a build. Some apps encrypt them.
 - An environment map that nobody has settings for must stay exactly the same light, and must never stop a build. Many files that end with `.hdr` are something else.
 - Never delete files from the cache of a user.
 - Write short sentences in simple English.
@@ -65,6 +70,12 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - PlayCanvas and others interpolate rotations with a simple formula instead of the one in glTF. `MAX_ANGLE` in `src/resample.ts` keeps keys so close that nobody sees it. `resample` of glTF Transform does not know this.
 - glTF Transform 4.5 only looks at positions to decide whether a model needs `KHR_mesh_quantization`, so `squeezeGeometry` adds it.
 - Models without normals are drawn flat. Their corners must not be shared.
+- glTF Transform gives new numbers to accessors, splits meshes that share vertices, and drops extensions that it does not know. `src/in-place.ts` edits the JSON instead. With glTF Transform, the morph targets of a face would exist once for each material, and the triangles of an avatar would hardly get smaller.
+- Meshopt can start a triangle at another corner. That is why extensions that count the corners of triangles are not in `NUMBERS`.
+- `three-vrm` reads the arrays of `JOINTS_0` and `WEIGHTS_0` without their stride, and looks for weights above zero to hide the head in the first-person view. So never store them together with other data, and never round a weight down to zero.
+- Sparse morph targets need at least one vertex. PixiJS 3D 0.2 stops with an error when an accessor has no data.
+- Transparent parts of an avatar are drawn in the order of their triangles. Do not sort them. For avatars, sorting saves less than 1%.
+- `test/in-place.test.ts` has no real avatar, because their licenses are strict. After changes, try `three-vrm` in an own folder: expressions, moved bones, spring bones, outlines and the first-person view.
 - Textures with numbers have to be lossless, and color profiles have to be ignored, as engines do. AVIF is larger than WebP without loss.
 - PixiJS 3D shows transparent KTX2 textures too bright, and PlayCanvas cannot read AVIF. `src/engines/` has these facts.
 - three.js calls `load` or `parse` of its KTX2 loader, and older or newer versions may differ. That is why the wrapper detects formats when somebody reads `workerConfig`.
@@ -83,7 +94,7 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files.
 - Babylon.js only knows `EXT_meshopt_compression`, not the newer `KHR_meshopt_compression`.
 - The KTX2 encoder prints a lot, needs one thread and takes seconds. It gives the same bytes on every run, and that must stay so.
-- Raise `VERSION` in `src/context.ts` or `src/textures.ts` when the same options give other files. While you work on it, delete the cache of the playground (`playground/dist/cache`), or you look at old files.
+- Raise `VERSION` in `src/context.ts` or `src/textures.ts` when the same options give other files, and `IN_PLACE_VERSION` when only avatars change. While you work on it, delete the cache of the playground (`playground/dist/cache`), or you look at old files.
 - `sideEffects: false` in `package.json` also counts for files in this folder. The playground has its own `package.json`, or its pages would be empty.
 - `resolveId` replaces imports, `import.meta.glob` and URLs with `${…}`, because Vite asks for all of them. Only `new URL('…', import.meta.url)` needs a change of the code.
 - On servers, Vite leaves `new URL()` alone. `.vue` files are the exception in `transform`, because Vue names scoped styles by the code of a component.

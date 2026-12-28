@@ -241,12 +241,12 @@ describe('textures', () => {
 describe('models that are only partly understood', () => {
   it('changes only the textures of a model with an unknown extension', async () => {
     const { json, data } = parseGlb(file)
-    json.extensionsUsed = [...(json.extensionsUsed ?? []), 'VRMC_vrm']
-    Object.assign(json, { extensions: { VRMC_vrm: { specVersion: '1.0', humanoid: { hips: 3 } } } })
+    json.extensionsUsed = [...(json.extensionsUsed ?? []), 'ACME_robot']
+    Object.assign(json, { extensions: { ACME_robot: { version: '1.0', parts: { arm: 3 } } } })
     const input = writeGlb(json, data!)
-    const result = await squeezeFile({ 'avatar.glb': input }, 'avatar.glb')
+    const result = await squeezeFile({ 'robot.glb': input }, 'robot.glb')
     const after = parseGlb(result.data).json as typeof json & Record<string, unknown>
-    expect(result.notes).toEqual(['Only its textures were changed, because it uses VRMC_vrm.'])
+    expect(result.notes).toEqual(['Only its textures were changed, because it uses ACME_robot.'])
     expect(result.data.byteLength).toBeLessThan(input.length)
     const before = json as typeof after
     for (const key of ['nodes', 'meshes', 'accessors', 'animations', 'skins', 'extensions', 'scenes']) {
@@ -262,10 +262,10 @@ describe('models that are only partly understood', () => {
 
   it('leaves a texture alone that a material uses in an unknown way', async () => {
     const { json, data } = parseGlb(file)
-    json.extensionsUsed = [...(json.extensionsUsed ?? []), 'VRMC_materials_mtoon']
+    json.extensionsUsed = [...(json.extensionsUsed ?? []), 'ACME_paint']
     const index = json.images!.findIndex(({ name }) => name === 'stone-color')
     const texture = json.textures!.findIndex(({ source }) => source === index)
-    json.materials![0]!['extensions'] = { VRMC_materials_mtoon: { shadeMultiplyTexture: { index: texture } } }
+    json.materials![0]!['extensions'] = { ACME_paint: { secondTexture: { index: texture } } }
     const result = await squeezeFile({ 'a.glb': writeGlb(json, data!) }, 'a.glb')
     expect(result.notes).toContain('A texture stayed as it was: its use is unknown.')
     const images = parseGlb(result.data).json.images!
