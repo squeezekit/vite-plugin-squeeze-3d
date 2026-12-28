@@ -15,7 +15,7 @@ import {
 } from '@squeezekit/core/textures'
 import { sniffImage } from './container.ts'
 import { KTX2_TOOLS, MAX_PIXELS, decodeKtx2, type Ktx2Encoder } from './ktx2.ts'
-import type { ResolvedOptions, Settings, TextureFormat } from './options.ts'
+import type { ResolvedOptions, ModelFormats, TextureFormat } from './options.ts'
 
 /** Raise this when the same options and tools give other textures than before. */
 const VERSION = 1
@@ -134,7 +134,7 @@ export interface TextureTools {
 /** Makes a texture smaller, or returns the original with a reason. */
 export async function squeezeTexture(
   { data, name, slots }: TextureInput,
-  settings: Settings,
+  settings: ModelFormats,
   { cache, options, ktx2, opaqueKtx2Only }: TextureTools,
 ): Promise<TextureResult> {
   const mimeType = sniffImage(data)

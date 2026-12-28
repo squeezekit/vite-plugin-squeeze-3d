@@ -3,6 +3,7 @@ import type { Logger } from 'vite'
 import type { EnvironmentStats } from './environment.ts'
 import type { ModelStats } from './model.ts'
 import { NAME } from './options.ts'
+import type { SplatStats } from './splats.ts'
 
 interface Entry {
   before: ModelStats
@@ -13,6 +14,13 @@ interface Entry {
 interface EnvironmentEntry {
   before: EnvironmentStats
   after: EnvironmentStats
+  notes: string[]
+  cached: boolean
+}
+
+interface SplatsEntry {
+  before: SplatStats
+  after: SplatStats
   notes: string[]
   cached: boolean
 }
@@ -40,6 +48,7 @@ const sizeOf = ({ width, height }: EnvironmentStats): string => `${width}x${heig
 export class Report extends Messages {
   readonly #models = new Map<string, Entry>()
   readonly #environments = new Map<string, EnvironmentEntry>()
+  readonly #splats = new Map<string, SplatsEntry>()
 
   constructor(root: string, logger: Pick<Logger, 'info' | 'warn'>, level: ReportLevel) {
     super(NAME, root, logger, level)
@@ -53,9 +62,15 @@ export class Report extends Messages {
     this.#environments.set(this.relative(file), entry)
   }
 
+  splats(file: string, entry: SplatsEntry): void {
+    this.#splats.set(this.relative(file), entry)
+  }
+
   print(): void {
     const environments = [...this.#environments].toSorted(([a], [b]) => (a < b ? -1 : 1))
-    if (this.level !== false && this.#models.size + environments.length + this.reasons.size > 0) {
+    const splats = [...this.#splats].toSorted(([a], [b]) => (a < b ? -1 : 1))
+    const found = this.#models.size + environments.length + splats.length
+    if (this.level !== false && found + this.reasons.size > 0) {
       const entries = [...this.#models].toSorted(([a], [b]) => (a < b ? -1 : 1))
       const sum = (when: 'before' | 'after', key: keyof ModelStats): number =>
         entries.reduce((total, [, entry]) => total + entry[when][key], 0)
@@ -68,7 +83,7 @@ export class Report extends Messages {
             `${change(sum('before', 'memory'), sum('after', 'memory'), formatBytes)}, ` +
             `${created} created, ${cached} from cache`,
         )
-      } else if (environments.length === 0) lines.push('no models optimized')
+      } else if (found === 0) lines.push('no models optimized')
       const verbose = this.level === 'verbose'
       for (const [file, { before, after, notes }] of entries) {
         if (!verbose && notes.length === 0) continue
@@ -82,16 +97,17 @@ export class Report extends Messages {
         )
         for (const note of notes) lines.push(`    ${note}`)
       }
-      if (environments.length > 0) {
+      const summary = (title: string, files: [string, EnvironmentEntry | SplatsEntry][]): void => {
+        if (files.length === 0) return
         const total = (when: 'before' | 'after'): number =>
-          environments.reduce((sum, [, entry]) => sum + entry[when].bytes, 0)
-        const cached = environments.filter(([, entry]) => entry.cached).length
+          files.reduce((bytes, [, entry]) => bytes + entry[when].bytes, 0)
+        const cached = files.filter(([, entry]) => entry.cached).length
         lines.push(
-          `${entries.length > 0 ? '  ' : ''}${count(environments.length, 'environment map')}, ` +
-            `${saving(total('before'), total('after'))}, ` +
-            `${environments.length - cached} created, ${cached} from cache`,
+          `${lines.length > 0 ? '  ' : ''}${title}, ${saving(total('before'), total('after'))}, ` +
+            `${files.length - cached} created, ${cached} from cache`,
         )
       }
+      summary(count(environments.length, 'environment map'), environments)
       for (const [file, { before, after, notes }] of environments) {
         if (!verbose && notes.length === 0) continue
         lines.push(
@@ -102,11 +118,23 @@ export class Report extends Messages {
         )
         for (const note of notes) lines.push(`    ${note}`)
       }
+      summary(`${count(splats.length, 'file')} with splats`, splats)
+      for (const [file, { before, after, notes }] of splats) {
+        if (!verbose && notes.length === 0) continue
+        lines.push(
+          verbose
+            ? `  ${file}  ${change(before.bytes, after.bytes, formatBytes)}, ` +
+                `${change(before.splats, after.splats, thousands)} splats`
+            : `  ${file}`,
+        )
+        for (const note of notes) lines.push(`    ${note}`)
+      }
       if (verbose) for (const [where, reason] of this.reasons) lines.push(`  skipped ${where}: ${reason}`)
-      if (entries.length + environments.length > 0 || verbose) this.info(lines.join('\n'))
+      if (found > 0 || verbose) this.info(lines.join('\n'))
     }
     this.#models.clear()
     this.#environments.clear()
+    this.#splats.clear()
     this.clear()
   }
 }

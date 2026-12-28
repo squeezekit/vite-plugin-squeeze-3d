@@ -1,11 +1,12 @@
 {
   "name": "@squeezekit/vite-plugin-squeeze-3d",
   "version": "0.3.0",
-  "description": "Vite plugin that makes glTF models, VRM avatars and environment maps smaller at build time, for three.js, Babylon.js, PlayCanvas and PixiJS 3D.",
+  "description": "Vite plugin that makes glTF models, VRM avatars, environment maps and Gaussian splats smaller at build time, for three.js, Spark, Babylon.js, PlayCanvas and PixiJS 3D.",
   "keywords": [
     "3d",
     "babylonjs",
     "exr",
+    "gaussian-splatting",
     "glb",
     "gltf",
     "hdr",
@@ -14,6 +15,8 @@
     "model-viewer",
     "pixijs",
     "playcanvas",
+    "ply",
+    "spz",
     "squeezekit",
     "three",
     "threejs",

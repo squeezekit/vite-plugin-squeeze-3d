@@ -1,6 +1,6 @@
 # Working on this repository
 
-`@squeezekit/vite-plugin-squeeze-3d` is a Vite plugin that makes glTF models and environment maps smaller. This file is for people and AI agents who change it. To use it, read [README.md](README.md).
+`@squeezekit/vite-plugin-squeeze-3d` is a Vite plugin that makes glTF models, environment maps and Gaussian splats smaller. This file is for people and AI agents who change it. To use it, read [README.md](README.md).
 
 ## Commands
 
@@ -39,6 +39,10 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 | `src/exr.ts`                | Reads and writes `.exr` files                                                   |
 | `src/piz.ts`                | The PIZ compression of `.exr` files                                             |
 | `src/pixels.ts`             | Makes a picture with light smaller                                              |
+| `src/ply.ts`                | Reads the header of `.ply` files, and finds out whether they have splats        |
+| `src/splats.ts`             | Reads splats, orders them, and writes compressed `.ply` and `.spz` files        |
+| `src/splats-worker.ts`      | The same, in a worker                                                           |
+| `src/viewers.ts`            | Which programs draw splats, and which formats they read                         |
 | `src/workers.ts`            | Starts workers, and gives them work                                             |
 | `src/measure.ts`            | Counts triangles, draw calls and memory                                         |
 | `src/tools.ts`              | What `@squeezekit/vite-plugin-squeeze` uses from this package                   |
@@ -60,6 +64,7 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Extensions such as VRM refer to nodes, vertices, morph targets and accessors by number. For models with an extension in `NUMBERS` of `src/extensions.ts`, no number may change. Read the schema of an extension before you add it there.
 - `.vrm` and `.vrma` files must never stop a build. Some apps encrypt them.
 - An environment map that nobody has settings for must stay exactly the same light, and must never stop a build. Many files that end with `.hdr` are something else.
+- A `.ply` file can be anything. It must never stop a build, and only files in which every property is understood may change.
 - Never delete files from the cache of a user.
 - Write short sentences in simple English.
 
@@ -90,6 +95,15 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - `lossy` only changes numbers from 64 to 254 in `.hdr` files. One step of a smaller number is a large part of it.
 - Raise `ENVIRONMENT_VERSION` in `src/context.ts` when the same settings give other `.hdr` or `.exr` files.
 - `test/light.ts` writes its own files, and the tests read the results with the loaders of three.js and Babylon.js. Do not use the code of the plugin for either, or both sides can have the same mistake.
+- `GaussianSplatPLYLoader` of three.js cannot read compressed `.ply` files. That is why splats only change when `src/viewers.ts` knows a viewer of the project, and why `three` is not in it.
+- Viewers use the coordinates of `.spz` files as they are, although its documentation names other axes. Do not turn anything, or a scan is upside down.
+- A compressed `.ply` file stores positions as a part of the box around 256 splats. One splat far away makes this box so large that all others move by more than their size. `Groups` in `src/splats.ts` cuts such groups, and fills them with splats that have no opacity.
+- Zero is no step of 255 in the reflections of compressed `.ply` files. If all splats round it to the same side, the scan gets a tint.
+- `.spz` has 8 bits for each reflection, but `src/splats.ts` only uses 6 and 5 of them. With 5 and 4, as other programs do, large flat areas get spots of color.
+- The order of splats with the same distance depends on their order in the file. So a few pixels differ in PlayCanvas and GaussianSplats3D, even when only the order changes.
+- `test/cloud.ts` writes its own files with splats, and the tests read the results with the loaders of Babylon.js, PlayCanvas and three.js. Spark and GaussianSplats3D are not installed. Try them in an own folder after changes, and compare pictures from the same place.
+- Raise `SPLATS_VERSION` in `src/context.ts` when the same settings give other files with splats.
+- `splats` and `mode` in `Settings` must not be a part of the cache key of a model, or all users encode their models again.
 - The user can have settings for `<model-viewer>` in `html.additionalAssetSources`. Vite would then ignore attributes that are only in ours, so `modelViewerConfig` combines both.
 - Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files.
 - Babylon.js only knows `EXT_meshopt_compression`, not the newer `KHR_meshopt_compression`.

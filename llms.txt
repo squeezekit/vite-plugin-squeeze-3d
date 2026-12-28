@@ -1,6 +1,6 @@
 # @squeezekit/vite-plugin-squeeze-3d
 
-> A Vite plugin that makes glTF models, VRM avatars (`.vrm`, `.vrma`) and environment maps (`.hdr`, `.exr`) smaller at build time, for three.js, Babylon.js, PlayCanvas, PixiJS 3D and `<model-viewer>`. By default, every engine opens the new files without any setup. It can also use Meshopt and KTX2, and then connects the decoders to the engine.
+> A Vite plugin that makes glTF models, VRM avatars (`.vrm`, `.vrma`), environment maps (`.hdr`, `.exr`) and Gaussian splats (`.ply`) smaller at build time, for three.js, Babylon.js, PlayCanvas, PixiJS 3D and `<model-viewer>`. By default, every engine opens the new files without any setup. It can also use Meshopt and KTX2, and then connects the decoders to the engine.
 
 Install it with `npm install -D @squeezekit/vite-plugin-squeeze-3d` and add `squeeze3D()` to `plugins` in `vite.config.ts`. It needs Vite 8 or later and Node.js 26 or later, and works without options.
 
@@ -13,6 +13,7 @@ Important details:
 - In HTML files, it also lets Vite copy the files in `poster`, `environment-image` and `skybox-image` of `<model-viewer>`.
 - `.vrm` and `.vrma` files get smaller in imports, `new URL()` and `public/`, and work with `three-vrm` without any setup. Nodes, vertices, morph targets and materials keep their numbers, because VRM refers to them. Models with an extension that the plugin does not know only get smaller textures, and the report says so.
 - `.hdr` and `.exr` files get smaller in the same places as models. They keep their format, and without settings also exactly the same light. `environments: { '**/*.hdr': { maxSize: 1024, lossy: true } }` saves much more.
+- `.ply` files with Gaussian splats become compressed `.ply` files with the same name when `package.json` has Spark, Babylon.js, PlayCanvas or GaussianSplats3D. With `mode: 'small'` and only Spark, imports become `.spz`. three.js alone cannot read compressed `.ply`, so its files stay, unless `splats: 'spz'` is set and the code uses `SPZLoader`. Meshes and points in `.ply` files never change.
 - `vite dev` uses the original files.
 - Settings go into the plugin options or `SQUEEZEKIT_3D_*` environment variables. There are no command line flags.
 - The license is BUSL-1.1, not an open source license. The plugin is free for people and companies with up to US $500,000 a year and up to 50 people. Larger companies need a [license](https://github.com/squeezekit/vite-plugin-squeeze-images/blob/main/docs/license.md), from US $49 a month. A bundle covers all SqueezeKit packages, from US $99 a month.

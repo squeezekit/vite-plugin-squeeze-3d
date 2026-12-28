@@ -2,7 +2,7 @@
 
 # @squeezekit/vite-plugin-squeeze-3d
 
-Makes the glTF models, VRM avatars and environment maps of a Vite project smaller. You load your files as always, and the build does the rest.
+Makes the glTF models, VRM avatars, environment maps and Gaussian splats of a Vite project smaller. You load your files as always, and the build does the rest.
 
 _Part of [SqueezeKit](https://github.com/squeezekit), a family of Vite plugins that make websites lighter._
 
@@ -35,6 +35,7 @@ It needs Vite 8 or later (or Vite+) and Node.js 26 or later.
 - **Makes avatars smaller.** `.vrm` and `.vrma` files keep their bones, expressions, spring bones and materials, and work with [`three-vrm`](https://github.com/pixiv/three-vrm) as before.
 - **Packs `.gltf` files.** A model with many files becomes one `.glb` file.
 - **Makes light smaller too.** `.hdr` and `.exr` files keep their format, so your loader still opens them. Without any setup, nothing in the light changes.
+- **Makes Gaussian splats smaller.** A scan in a `.ply` file gets about 70% smaller, and keeps its name. Spark, Babylon.js, PlayCanvas and GaussianSplats3D open it as before.
 - **Tells you what a model costs.** Size, memory on the graphics card, triangles and draw calls.
 
 It works with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files in `public/`. The poster, light and background of `<model-viewer>` can also be next to your page. `vite dev` uses the original files.
@@ -93,6 +94,18 @@ Measured with seven `.exr` files with 2048×1024 pixels, which other programs ma
 
 Most `.hdr` files are already packed well, and stay as they are without settings. `lossy` makes them 10% to 60% smaller, and half the size saves about 75%. [How it works](docs/how-it-works.md#light-and-backgrounds) says when to use which.
 
+### Gaussian splats
+
+Measured with two scans in `.ply` files, drawn with Spark from the same places.
+
+| Settings        | 345,000 splats with one color each | 68,000 splats with reflections |
+| --------------- | ---------------------------------- | ------------------------------ |
+| Original        | 19.3 MB                            | 16.0 MB                        |
+| `mode: 'safe'`  | 5.6 MB                             | 4.1 MB                         |
+| `mode: 'small'` | 5.5 MB                             | 2.7 MB                         |
+
+On a scale from 0 to 255, colors differ by 0.4 and 1.2 on average with `'safe'`, and by 0.9 and 1.4 with `'small'`. [How it works](docs/how-it-works.md#gaussian-splats) says which viewers read which format.
+
 ## Documentation
 
 - [All options](docs/options.md)
@@ -114,7 +127,6 @@ There is also an [llms.txt](llms.txt) with a short summary and links to all docu
 Ideas for the next versions. They have no dates yet, and the order can change. If you need one of them, or something else, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
 
 - **Fewer triangles far away.** Create simpler copies of a model for when it is small on the screen (LOD).
-- **Gaussian splats.** Make these files smaller too.
 - **Workers.** Connect the decoders there too, and not only in the page.
 
 ## Contributing

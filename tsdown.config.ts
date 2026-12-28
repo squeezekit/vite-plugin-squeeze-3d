@@ -3,7 +3,13 @@ import { defineConfig } from 'tsdown'
 // `vp pack` runs tsdown too, but only when `vite` is replaced by Vite+'s own copy.
 // We want to develop and test against the Vite that most people use.
 export default defineConfig({
-  entry: ['src/index.ts', 'src/ktx2-worker.ts', 'src/environment-worker.ts', 'src/tools.ts'],
+  entry: [
+    'src/index.ts',
+    'src/ktx2-worker.ts',
+    'src/environment-worker.ts',
+    'src/splats-worker.ts',
+    'src/tools.ts',
+  ],
   format: 'esm',
   platform: 'node',
   dts: true,

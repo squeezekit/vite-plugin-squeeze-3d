@@ -1,11 +1,11 @@
 ---
 name: squeezekit-3d
-description: Set up, configure and debug @squeezekit/vite-plugin-squeeze-3d, a Vite plugin that makes glTF, GLB and VRM models smaller at build time (quantization, Meshopt, WebP, AVIF or KTX2 textures), and also HDR and EXR environment maps. Use it when a project built with Vite or Vite+ loads 3D models, avatars or environment maps with three.js, three-vrm, react-three-fiber, Babylon.js, PlayCanvas, PixiJS 3D or model-viewer and they are large, slow or need too much graphics memory, and when the code mentions @squeezekit/vite-plugin-squeeze-3d or squeeze3D.
+description: Set up, configure and debug @squeezekit/vite-plugin-squeeze-3d, a Vite plugin that makes glTF, GLB and VRM models smaller at build time (quantization, Meshopt, WebP, AVIF or KTX2 textures), and also HDR and EXR environment maps and Gaussian splats in PLY files. Use it when a project built with Vite or Vite+ loads 3D models, avatars, environment maps or Gaussian splats with three.js, three-vrm, react-three-fiber, Spark, Babylon.js, PlayCanvas, PixiJS 3D or model-viewer and they are large, slow or need too much graphics memory, and when the code mentions @squeezekit/vite-plugin-squeeze-3d or squeeze3D.
 ---
 
 # SqueezeKit 3D plugin
 
-`@squeezekit/vite-plugin-squeeze-3d` finds `.glb`, `.gltf`, `.vrm`, `.vrma`, `.hdr` and `.exr` files during `vite build` and replaces them with smaller ones. The source code and the original files stay the same.
+`@squeezekit/vite-plugin-squeeze-3d` finds `.glb`, `.gltf`, `.vrm`, `.vrma`, `.hdr` and `.exr` files, and `.ply` files with Gaussian splats, during `vite build` and replaces them with smaller ones. The source code and the original files stay the same.
 
 ## Set it up
 
@@ -44,6 +44,9 @@ Start without options. The defaults suit most projects.
 | Much smaller light                      | `environments: { '**/*.hdr': { maxSize: 1024, lossy: true } }` |
 | A smaller background that stays sharp   | `environments: { '**/sky.exr': { lossy: true } }`              |
 | Leave light alone                       | `exclude: '**/*.{hdr,exr}'`                                    |
+| The smallest splats, with Spark         | `splats: 'spz'`                                                |
+| Splats with only three.js               | `splats: 'spz'`, and `SPZLoader` in the code                   |
+| Leave splats alone                      | `splats: false`                                                |
 
 Read [references/options.md](references/options.md) for every option, its type and default, and the environment variables. Do not guess option names: a wrong one stops the build. [references/how-it-works.md](references/how-it-works.md) explains the limits.
 
@@ -58,6 +61,8 @@ Read [references/options.md](references/options.md) for every option, its type a
 - Offering a smaller `.vrm` file as a download. Other programs may not open it. Suggest `exclude` for these files, and also for avatars whose license forbids changes.
 - Wondering why a `.hdr` file stays the same. Most of them are already packed well. Suggest `environments`, and ask the user whether the map is only light or also the background: `maxSize` makes a background blurry.
 - Using `lossy` for `.exr` files that are no light, such as displacement or baked animations.
+- Wondering why a `.ply` file stays the same. Read the verbose report: it can be a mesh, or the project uses three.js without a viewer such as Spark. The loader of three.js cannot read compressed `.ply` files.
+- Using the number of a splat in code. The order changes, so use `exclude` for this file.
 
 ## Check the result
 

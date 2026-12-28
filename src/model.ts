@@ -7,7 +7,7 @@ import { isForeign, unknownExtension } from './extensions.ts'
 import { clean, squeezeGeometry } from './geometry.ts'
 import { squeezeInPlace } from './in-place.ts'
 import { measure } from './measure.ts'
-import type { GeometryFormat, Settings } from './options.ts'
+import type { GeometryFormat, ModelFormats } from './options.ts'
 import { TEXTURE_EXTENSIONS, THUMBNAIL, memoryOf, type TextureInput, type TextureResult } from './textures.ts'
 
 /**
@@ -158,7 +158,7 @@ async function shrink(container: Container, format: GeometryFormat): Promise<Con
 /** Changes the whole model with glTF Transform. */
 async function squeezeAll(
   container: Container,
-  settings: Settings,
+  settings: ModelFormats,
   squeeze: SqueezeTexture,
 ): Promise<[Uint8Array, TextureResult[]]> {
   await MeshoptEncoder.ready
@@ -209,7 +209,7 @@ export type OriginalMemory = (data: Uint8Array) => Promise<number>
 
 export async function squeezeModel(
   container: Container,
-  settings: Settings,
+  settings: ModelFormats,
   squeeze: SqueezeTexture,
   originalMemory: OriginalMemory,
 ): Promise<SqueezedModel> {

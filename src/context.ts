@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import {
@@ -26,8 +28,18 @@ import { needsNumbers } from './extensions.ts'
 import { KTX2_TOOLS, Ktx2Encoder, packageDir, versionOf } from './ktx2.ts'
 import { squeezeModel, type ModelStats } from './model.ts'
 import { LOSSLESS, NAME, optionError, type ResolvedOptions, type Settings } from './options.ts'
+import { Unsupported } from './pixels.ts'
 import { Report } from './report.ts'
+import {
+  openSplats,
+  type KeptSplats,
+  type SplatFile,
+  type SplatFormat,
+  type SplatJob,
+  type SqueezedSplats,
+} from './splats.ts'
 import { measureTexture, squeezeTexture } from './textures.ts'
+import { detectViewers } from './viewers.ts'
 import { Workers } from './workers.ts'
 
 /** Raise this when the same options and tools give other models than before. */
@@ -36,8 +48,12 @@ const VERSION = 1
 const IN_PLACE_VERSION = 1
 /** The same for environment maps. */
 const ENVIRONMENT_VERSION = 1
+/** The same for Gaussian splats. */
+const SPLATS_VERSION = 1
 
 export const ENVIRONMENT = /\.(?:hdr|exr)$/
+/** Gaussian splats, but also many other things. */
+const PLY = /\.ply$/
 /** Avatars, and animations for them. They are `.glb` files with another name. */
 const AVATAR = /\.vrma?$/
 
@@ -59,6 +75,9 @@ interface Summary {
 /** The same for an environment map. Without a new file, it only says why. */
 type EnvironmentSummary = KeptEnvironment | Omit<SqueezedEnvironment, 'data'>
 
+/** The same for splats. */
+type SplatsSummary = KeptSplats | Omit<SqueezedSplats, 'data'>
+
 /**
  * Files that this plugin created. Somebody can use the plugin twice in one config, and an
  * instance must not change what another one made.
@@ -73,8 +92,11 @@ export interface Context {
   /** The engines that need decoders. Empty when no model needs them. */
   engines: Engine[]
   needs: DecoderNeeds
-  /** Creates a smaller model or environment map. Without one, the original stays. */
-  squeeze(file: string): Promise<string | undefined>
+  /**
+   * Creates a smaller model, environment map or file with splats. Without one, the original stays.
+   * With `keepName`, the format has to be one for the same URL.
+   */
+  squeeze(file: string, keepName?: boolean): Promise<string | undefined>
   /** Whether Vite puts a file into the script that uses it. */
   inlines(file: string): Promise<boolean>
   /** The files next to a `.gltf` file that it needs. */
@@ -95,6 +117,13 @@ function missingEngine(): Error {
     `Meshopt and KTX2 need a decoder, and your package.json has no engine that the plugin knows. ` +
       `Set "engine" to ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or use "mode": "safe"`,
   )
+}
+
+/** The hash of a file that can be too large for the memory. */
+async function hashFile(file: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const part of createReadStream(file)) hash.update(part as Buffer)
+  return hash.digest('hex')
 }
 
 export function createContext(options: ResolvedOptions, config: ResolvedConfig): Context {
@@ -129,8 +158,8 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     matches: createFilter(pattern, null, { resolve: root }),
     settings,
   }))
-  const { geometry, textures, maxSize } = known(options)
-  const general: Settings = { geometry, textures, maxSize }
+  const { geometry, textures, maxSize, splats, mode } = known(options)
+  const general: Settings = { geometry, textures, maxSize, splats, mode }
   const settingsFor = (file: string): Settings =>
     special.find(({ matches }) => matches(file))?.settings ?? general
   const all = [general, ...special.map(({ settings }) => settings)]
@@ -142,6 +171,27 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     )
   }
 
+  const viewers = detectViewers(root, options.engine)
+  const unable = viewers.find(({ spz }) => spz === 'no')
+  if (unable && all.some((settings) => settings.splats === 'spz')) {
+    throw optionError(
+      `${unable.title} cannot read the .spz files that the plugin writes. Set "splats" to "ply".`,
+    )
+  }
+  /** `'auto'` only uses what the viewers of the project read without anything else. */
+  const splatFormat = (settings: Settings, keepName: boolean): SplatFormat | undefined => {
+    if (settings.splats === 'spz' && !keepName) return 'spz'
+    if (settings.splats !== 'ply' && viewers.length === 0) return undefined
+    const small = settings.splats === 'auto' && settings.mode !== 'safe' && !keepName
+    return small && viewers.every(({ spz }) => spz === 'yes') ? 'spz' : 'ply'
+  }
+  const splatWorkers = new Workers<SplatJob, SqueezedSplats | KeptSplats>(
+    'splats-worker',
+    'the encoder for splats',
+  )
+  // Files with splats can have more than a gigabyte.
+  const splatSlots: Slots = { limit: 2, active: 0, waiting: [] }
+
   // Models can be large, so only some of them are in memory at the same time.
   const slots: Slots = { limit: 4, active: 0, waiting: [] }
   const models = new Map<string, Promise<string | undefined>>()
@@ -150,7 +200,8 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
   const run = async (file: string): Promise<string | undefined> => {
     const container = await readContainer(file)
     resources.set(file, container.resources)
-    const settings = settingsFor(file)
+    // Only what changes a model may change the name of its file in the cache.
+    const { splats: _splats, mode: _mode, ...settings } = settingsFor(file)
     if (engines.length === 0 && (settings.geometry === 'meshopt' || settings.textures === 'ktx2')) {
       throw missingEngine()
     }
@@ -230,29 +281,88 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     return result.file
   }
 
+  const runSplats = async (file: string, keepName: boolean): Promise<string | undefined> => {
+    const settings = settingsFor(file)
+    if (settings.splats === false) return undefined
+    const keep = (reason: string): undefined => {
+      report.skipped('splats', report.relative(file), reason)
+      return undefined
+    }
+    let original: SplatFile
+    try {
+      original = await openSplats(file)
+    } catch (error) {
+      if (error instanceof Unsupported) return keep(error.message)
+      throw error
+    }
+    const wanted = splatFormat(settings, keepName)
+    if (!wanted) {
+      const isThree = engines.some(({ name }) => name === 'three')
+      return keep(
+        isThree
+          ? 'three.js cannot read compressed .ply files. Its SPZLoader opens what "splats": "spz" creates'
+          : 'your package.json has no viewer for splats that the plugin knows. Set "splats" to a format that yours reads',
+      )
+    }
+    const otherwisePly = settings.splats !== 'spz'
+    const key = digest(
+      await hashFile(file),
+      fingerprint(['splats', SPLATS_VERSION, wanted, ...(wanted === 'spz' ? [otherwisePly] : [])]),
+    )
+    const nameOf = (format: SplatFormat): string => `${safeStem(file, 'splats')}.${format}`
+    const about = await cache.find(key, 'about.json')
+    let summary = about && (JSON.parse(await readFile(about.file, 'utf8')) as SplatsSummary)
+    let result = summary && 'format' in summary ? await cache.find(key, nameOf(summary.format)) : undefined
+    if (!summary || ('format' in summary && !result)) {
+      const squeezed = await splatWorkers.run({ ...original, format: wanted, otherwisePly })
+      if ('kept' in squeezed) summary = squeezed
+      else {
+        const { data, ...rest } = squeezed
+        summary = rest
+        result = await cache.store(key, nameOf(rest.format), async () => Buffer.from(data.buffer))
+      }
+      const text = JSON.stringify(summary)
+      await cache.store(key, 'about.json', async () => Buffer.from(text))
+    }
+    if ('kept' in summary || !result) {
+      const { kept, impossible } = summary as KeptSplats
+      if (!impossible) return keep(kept)
+      report.warn(`${report.relative(file)} stays as it is, because ${kept}.`)
+      return undefined
+    }
+    created.add(path.normalize(result.file))
+    setOrigin(result.file, file)
+    report.splats(file, { ...summary, cached: result.cached })
+    return result.file
+  }
+
   return {
     config,
     report,
     cache,
     engines: needs.meshopt || needs.ktx2 ? engines : [],
     needs,
-    squeeze(file) {
+    squeeze(file, keepName = false) {
       if (created.has(path.normalize(file)) || !accepts(file)) return Promise.resolve(undefined)
-      let model = models.get(file)
+      const isPly = PLY.test(file)
+      const id = isPly && keepName ? `${file}?` : file
+      let model = models.get(id)
       if (!model) {
         const isLight = ENVIRONMENT.test(file)
-        model = inSlot(slots, () => (isLight ? runEnvironment(file) : run(file))).catch((error: unknown) => {
+        const start = (): Promise<string | undefined> =>
+          isPly ? runSplats(file, keepName) : isLight ? runEnvironment(file) : run(file)
+        model = inSlot(isPly ? splatSlots : slots, start).catch((error: unknown) => {
           const reason = error instanceof Error ? error.message : String(error)
-          const what = isLight ? 'environment map' : 'model'
+          const what = isPly ? 'file with splats' : isLight ? 'environment map' : 'model'
           const message = `Cannot change the ${what} ${report.relative(file)}: ${reason}.`
-          // Avatars can be encrypted for one app, and nobody asked for smaller ones.
-          if (options.onError === 'fail' && !AVATAR.test(file)) {
+          // Avatars can be encrypted for one app, and nobody asked for smaller ones or for smaller splats.
+          if (options.onError === 'fail' && !AVATAR.test(file) && !isPly) {
             throw Object.assign(new Error(message, { cause: error }), { id: file, plugin: NAME })
           }
           report.warn(message)
           return undefined
         })
-        models.set(file, model)
+        models.set(id, model)
       }
       return model
     },
@@ -263,7 +373,7 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     },
     resources: (file) => resources.get(file) ?? [],
     close: async () => {
-      await Promise.all([ktx2.close(), environments.close()])
+      await Promise.all([ktx2.close(), environments.close(), splatWorkers.close()])
     },
   }
 }

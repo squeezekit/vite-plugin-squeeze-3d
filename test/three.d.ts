@@ -15,3 +15,19 @@ declare module 'three/addons/loaders/EXRLoader.js' {
 declare module 'three/addons/loaders/HDRLoader.js' {
   export const HDRLoader: new () => PictureLoader
 }
+
+interface SplatGeometry {
+  attributes: Record<string, { array: Float32Array; itemSize: number }>
+}
+
+declare module 'three/addons/loaders/GaussianSplatPLYLoader.js' {
+  export class GaussianSplatPLYLoader {
+    parse(file: ArrayBuffer): SplatGeometry
+  }
+}
+
+declare module 'three/addons/loaders/SPZLoader.js' {
+  export class SPZLoader {
+    parse(file: ArrayBuffer, done: (geometry: SplatGeometry) => void, fail: (error: unknown) => void): void
+  }
+}

@@ -24,12 +24,13 @@ export type {
   ModelMode,
   ModelOptions,
   ModelSettings,
+  SplatsFormat,
   TextureFormat,
 } from './options.ts'
 
-/** Models, avatars and environment maps. */
-const FILE = /\.(?:glb|gltf|vrma?|hdr|exr)$/
-const FILE_ID = /\.(?:glb|gltf|vrma?|hdr|exr)(?:$|\?)/
+/** Models, avatars, environment maps, and splats. */
+const FILE = /\.(?:glb|gltf|vrma?|hdr|exr|ply)$/
+const FILE_ID = /\.(?:glb|gltf|vrma?|hdr|exr|ply)(?:$|\?)/
 /** Modules of the plugin that connect the decoders. */
 const WRAPPER = '\0squeeze-3d:'
 
@@ -43,7 +44,7 @@ function splitGlb(file: Uint8Array, name: string): { text: string; data: Uint8Ar
 }
 
 /**
- * Makes glTF models and environment maps smaller at build time. Works with the URLs you already
+ * Makes glTF models, environment maps and Gaussian splats smaller at build time. Works with the URLs you already
  * use: imports with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in
  * HTML, and files in `public/`.
  * Nothing changes in dev.
@@ -68,8 +69,12 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
   const isServer = (hook: Rolldown.PluginContext): boolean => hook.environment.config.consumer === 'server'
 
   /** Creates the file, and lets Vite build again when one of the original files changes. */
-  const squeeze = async (hook: Rolldown.PluginContext, file: string): Promise<string | undefined> => {
-    const model = await context.squeeze(file)
+  const squeeze = async (
+    hook: Rolldown.PluginContext,
+    file: string,
+    keepName = false,
+  ): Promise<string | undefined> => {
+    const model = await context.squeeze(file, keepName)
     if (model) for (const source of [file, ...context.resources(file)]) hook.addWatchFile(source)
     return model
   }
@@ -104,7 +109,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
     transform: {
       filter: {
         id: { exclude: /[?&](?:raw|url)\b/ },
-        code: /new\s+URL[\s\S]*\.(?:glb|gltf|vrma?|hdr|exr)\b/,
+        code: /new\s+URL[\s\S]*\.(?:glb|gltf|vrma?|hdr|exr|ply)\b/,
       },
       handler(code, id) {
         return transformReplaced(this, code, id, replacer(this))
@@ -196,7 +201,7 @@ export function squeeze3D(options: ModelOptions = {}): Plugin[] {
       const files = await publicFiles(config, FILE)
       await Promise.all(
         files.map(async ({ file, name }) => {
-          const model = await squeeze(this, file)
+          const model = await squeeze(this, file, true)
           if (!model) return
           // A file with the same name replaces the copy of the original.
           const emit = (fileName: string, source: string | Uint8Array): void =>

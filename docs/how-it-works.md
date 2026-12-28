@@ -44,6 +44,32 @@ Files with several parts, or with the compressions DWA, B44 and PXR24, stay as t
 
 **Hosts and compression.** Brotli makes `.hdr` files another 20% to 60% smaller, but many hosts do not use it for them. Check whether the answer of your server has `content-encoding`.
 
+## Gaussian splats
+
+Scans of real places are often saved as Gaussian splats: many small, soft ellipses with a color. Most programs write them into `.ply` files with 56 to 248 bytes for each splat. The plugin finds these files in imports, in `new URL()` and in `public/`, and writes them with 16 to 61 bytes.
+
+| Viewer           | Compressed `.ply` | `.spz`                                 | `splats: 'auto'`                                    |
+| ---------------- | ----------------- | -------------------------------------- | --------------------------------------------------- |
+| Spark            | Yes               | Yes                                    | `.ply`, or `.spz` with `mode: 'small'` and `'full'` |
+| Babylon.js       | Yes               | With a script that it loads from a CDN | `.ply`                                              |
+| PlayCanvas       | Yes               | No                                     | `.ply`                                              |
+| GaussianSplats3D | Yes               | Only an older version                  | `.ply`                                              |
+| three.js alone   | No                | With its `SPZLoader`                   | Stays as it is                                      |
+
+The plugin looks for these viewers in your `package.json`. If there are several, it uses what all of them read. For Babylon.js and PlayCanvas, [`engine`](options.md#engine) works too.
+
+**What changes.** Every number is stored with fewer bits. This is hard to see: colors differ by about one step of 255 on average. Splats that nobody can see are removed, and the report counts them. The order of the splats also changes. If your code uses the number of a splat, for example to hide some of them, use [`exclude`](options.md#exclude).
+
+**`.ply` or `.spz`.** Without reflections, both have the same size. Reflections are the numbers that change a color with the direction, also called spherical harmonics. With them, `.spz` is about a third smaller. It is always compressed with gzip, so a server cannot make it smaller.
+
+**Splats far away.** A compressed `.ply` file stores positions in groups, and one splat far away would move its whole group. The plugin puts such splats into their own groups. Invisible splats fill these, so a viewer can count some more. When splats are too far away for `.spz`, they become `.ply`, and the report says so.
+
+**three.js alone.** Its `GaussianSplatPLYLoader` cannot read compressed files. Set `splats: 'spz'`, import the file with `?url`, and open it with `SPZLoader`. In `vite dev`, the URL still ends with `.ply`, so choose the loader by the end of the URL.
+
+**What stays.** Meshes, points and files that are already compressed (`.spz`, `.sog`, `.splat`, `.ksplat` and compressed `.ply`) stay as they are. The same is true for `.ply` files with numbers that other formats cannot store, such as movement. In a glTF file, splats with `KHR_gaussian_splatting` stay exactly the same. The verbose report says why a `.ply` file stayed.
+
+**Memory.** PlayCanvas keeps compressed splats as they are on the graphics card. Without reflections, this needs half of the memory, and with all three degrees of them two thirds. With only the first degree, it needs a third more. Other viewers use their own format, and need as much as before.
+
 ## Decoders
 
 `mode: 'small'` stores triangles with Meshopt, and `mode: 'full'` also stores textures as KTX2. Browsers cannot read them alone. The plugin adds the decoders to the engine during the build, and copies their files to your output. Nothing comes from a CDN, so games also start offline.
@@ -76,7 +102,7 @@ Write paths that are relative or start with `/`. Aliases such as `@/robot.glb` d
 
 **Models that are only partly changed.** If triangles are already compressed with Draco or Meshopt, or a model uses an [extension](#avatars-and-other-extensions) that the plugin does not know, only its textures change. The same is true when some nodes are in no scene. The report says so.
 
-**Workers.** Models work in workers, but decoders are only connected in the page itself.
+**Workers.** Models and splats work in workers, but decoders are only connected in the page itself.
 
 **Small models.** Vite puts files under 4 kB into the script. The plugin leaves them alone.
 

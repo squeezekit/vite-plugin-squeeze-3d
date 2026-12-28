@@ -15,7 +15,7 @@ What the plugin may use.
 - `'small'` also uses Meshopt for triangles. This gives the smallest download. The plugin [connects the decoder](how-it-works.md#decoders) to your engine. Without an engine that it knows, this is the same as `'safe'`.
 - `'full'` uses Meshopt and KTX2. Models need much less memory on the graphics card, and need decoders for both.
 
-It only chooses the values of [`geometry`](#geometry) and [`textures`](#textures). If you set them, your values are used.
+It only chooses the values of [`geometry`](#geometry) and [`textures`](#textures), and what `'auto'` does for [`splats`](#splats). If you set them, your values are used.
 
 ### `geometry`
 
@@ -50,12 +50,24 @@ Normal maps and other textures with numbers never lose anything with `'webp'` an
 
 The longest side that a texture may have, in pixels. `false` keeps every size. The report lists models with textures that became smaller.
 
+### `splats`
+
+**Type:** `'ply' | 'spz' | 'auto' | false`\
+**Default:** `'auto'`
+
+How [Gaussian splats](how-it-works.md#gaussian-splats) in `.ply` files are stored. Meshes and points in `.ply` files never change.
+
+- `'ply'` is the compressed `.ply` format of PlayCanvas. Spark, Babylon.js, PlayCanvas and GaussianSplats3D read it like other `.ply` files.
+- `'spz'` is smaller for splats with reflections. The URL then ends with `.spz`. Files in `public/` keep their name, so they become compressed `.ply` files.
+- `'auto'` is `'ply'` when your `package.json` has one of these viewers. With `mode: 'small'` or `'full'` and only Spark, it is `'spz'`. Without a viewer that the plugin knows, nothing changes.
+- `false` leaves splats as they are.
+
 ### `models`
 
 **Type:** `Record<string, ModelSettings>`\
 **Default:** `{}`
 
-Other settings for some models, by a glob. `mode`, `geometry`, `textures` and `maxSize` are possible. Everything else comes from the main options. The first glob that matches is used.
+Other settings for some models, by a glob. `mode`, `geometry`, `textures`, `maxSize` and `splats` are possible. Everything else comes from the main options. The first glob that matches is used.
 
 ```ts
 import squeeze3D from '@squeezekit/vite-plugin-squeeze-3d'
@@ -96,21 +108,21 @@ squeeze3D({
 **Type:** `'three' | 'babylon' | 'playcanvas' | 'pixi3d' | 'model-viewer'`, or a list of them\
 **Default:** `undefined`
 
-The engine that loads the models. Without it, the plugin looks for engines in your `package.json`, and in those of the folders above when it has none. Meshopt and KTX2 have to know it. For `.exr` files, it decides which compressions are possible.
+The engine that loads the models. Without it, the plugin looks for engines in your `package.json`, and in those of the folders above when it has none. Meshopt and KTX2 have to know it. For `.exr` files, it decides which compressions are possible, and for [splats](#splats) which formats.
 
 ### `include`
 
 **Type:** `string | RegExp | (string | RegExp)[]`\
 **Default:** `undefined`
 
-Only change models and environment maps that match. Globs are resolved from the Vite root.
+Only change models, environment maps and splats that match. Globs are resolved from the Vite root.
 
 ### `exclude`
 
 **Type:** `string | RegExp | (string | RegExp)[]`\
 **Default:** `undefined`
 
-Never change models and environment maps that match. `exclude: '**/*.{hdr,exr}'` leaves all light alone, and `exclude: '**/*.{vrm,vrma}'` all avatars.
+Never change models, environment maps and splats that match. `exclude: '**/*.{hdr,exr}'` leaves all light alone, `exclude: '**/*.{vrm,vrma}'` all avatars, and `exclude: '**/*.ply'` all splats.
 
 ## Build
 
@@ -126,7 +138,7 @@ Settings of [sharp](https://sharp.pixelplumbing.com/api-output) for textures wit
 **Type:** `string`\
 **Default:** `undefined`
 
-Where finished models, textures and environment maps are kept. Without it, this is `node_modules/.cache/squeezekit/3d`. The plugin never deletes files there.
+Where finished models, textures, environment maps and splats are kept. Without it, this is `node_modules/.cache/squeezekit/3d`. The plugin never deletes files there.
 
 ### `concurrency`
 
@@ -140,14 +152,14 @@ How many textures are created at the same time. Without it, this is half of the 
 **Type:** `'fail' | 'warn'`\
 **Default:** `'fail'`
 
-What to do when a model cannot be read: stop the build, or print a warning and keep the file. An avatar (`.vrm`, `.vrma`) or an environment map that the plugin cannot read never stops the build.
+What to do when a model cannot be read: stop the build, or print a warning and keep the file. An avatar (`.vrm`, `.vrma`), an environment map or a `.ply` file that the plugin cannot read never stops the build.
 
 ### `report`
 
 **Type:** `'summary' | 'verbose' | false`\
 **Default:** `'summary'`
 
-What to print after a build. `'verbose'` lists every model with its size, its memory on the graphics card, its triangles and its draw calls. It also lists every environment map, and says why a file stayed as it is.
+What to print after a build. `'verbose'` lists every model with its size, its memory on the graphics card, its triangles and its draw calls. It also lists every environment map and every file with splats, and says why a file stayed as it is.
 
 ## Environment variables
 

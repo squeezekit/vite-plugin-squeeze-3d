@@ -11,6 +11,9 @@ export type GeometryFormat = 'quantize' | 'meshopt' | 'auto'
 /** How textures are stored. */
 export type TextureFormat = 'webp' | 'avif' | 'ktx2'
 
+/** How Gaussian splats are stored. */
+export type SplatsFormat = 'ply' | 'spz' | 'auto'
+
 export type EngineName = 'three' | 'babylon' | 'playcanvas' | 'pixi3d' | 'model-viewer'
 
 export interface ModelSettings {
@@ -39,6 +42,18 @@ export interface ModelSettings {
    * @default 2048
    */
   maxSize?: number | false
+  /**
+   * How Gaussian splats in `.ply` files are stored. `false` leaves them as they are.
+   *
+   * - `'ply'` is the compressed `.ply` format of PlayCanvas. Spark, Babylon.js, PlayCanvas and
+   *   GaussianSplats3D read it like other `.ply` files.
+   * - `'spz'` is smaller for splats with reflections. The URL then ends with `.spz`. Files in `public/`
+   *   keep their name, so they become `.ply`.
+   * - `'auto'` is `'ply'` when your `package.json` has one of these viewers. With `mode: 'small'` or
+   *   `'full'` and only Spark, it is `'spz'`. Without a viewer that the plugin knows, nothing changes.
+   * @default 'auto'
+   */
+  splats?: SplatsFormat | false
 }
 
 export interface EnvironmentSettings {
@@ -78,9 +93,9 @@ export interface ModelOptions extends ModelSettings {
   engine?: EngineName | EngineName[]
   /** Settings of the encoders for textures with colors. */
   encode?: EncodeOptions
-  /** Only change models and environment maps that match. */
+  /** Only change models, environment maps and splats that match. */
   include?: FilterPattern
-  /** Never change models and environment maps that match. */
+  /** Never change models, environment maps and splats that match. */
   exclude?: FilterPattern
   /**
    * Where finished models are kept.
@@ -94,7 +109,7 @@ export interface ModelOptions extends ModelSettings {
   concurrency?: number
   /**
    * What to do when a model cannot be read: stop the build, or print a warning and keep the file.
-   * An avatar or an environment map never stops the build.
+   * An avatar, an environment map or a `.ply` file never stops the build.
    * @default 'fail'
    */
   onError?: 'fail' | 'warn'
@@ -105,10 +120,17 @@ export interface ModelOptions extends ModelSettings {
   report?: 'summary' | 'verbose' | false
 }
 
-export interface Settings {
+/** The settings that change a model. */
+export interface ModelFormats {
   geometry: GeometryFormat | false
   textures: TextureFormat | false
   maxSize: number | false
+}
+
+export interface Settings extends ModelFormats {
+  splats: SplatsFormat | false
+  /** What `'auto'` may use for splats. */
+  mode: ModelMode
 }
 
 export type ResolvedEnvironment = Required<EnvironmentSettings>
@@ -116,7 +138,6 @@ export type ResolvedEnvironment = Required<EnvironmentSettings>
 type EncodeFormat = keyof EncodeOptions
 
 export interface ResolvedOptions extends Settings {
-  mode: ModelMode
   models: { pattern: string; settings: Settings }[]
   environments: { pattern: string; settings: ResolvedEnvironment }[]
   engine: EngineName[] | undefined
@@ -144,7 +165,7 @@ export const ENGINE_NAMES: readonly EngineName[] = [
   'model-viewer',
 ]
 
-const BY_MODE: Record<ModelMode, Omit<Settings, 'maxSize'>> = {
+const BY_MODE: Record<ModelMode, Omit<ModelFormats, 'maxSize'>> = {
   safe: { geometry: 'quantize', textures: 'webp' },
   small: { geometry: 'auto', textures: 'webp' },
   full: { geometry: 'meshopt', textures: 'ktx2' },
@@ -155,7 +176,7 @@ const DEFAULT_ENCODE = {
   avif: { quality: 60, effort: 4 },
 }
 
-const MODEL_KEYS = ['mode', 'geometry', 'textures', 'maxSize'] as const
+const MODEL_KEYS = ['mode', 'geometry', 'textures', 'maxSize', 'splats'] as const
 /** What happens to environment maps without settings. */
 export const LOSSLESS: ResolvedEnvironment = { maxSize: false, lossy: false }
 /** The names of all options. */
@@ -184,13 +205,19 @@ function parseSettings(
   parent?: Settings,
 ): Settings {
   // A mode for one model wins over the formats for all models.
-  const base: Settings = { maxSize: 2048, ...(parent && !input.mode ? parent : BY_MODE[mode]) }
+  const base: Settings = {
+    maxSize: 2048,
+    splats: 'auto',
+    mode,
+    ...(parent && !input.mode ? parent : BY_MODE[mode]),
+  }
   if (parent) base.maxSize = parent.maxSize
-  const { geometry, textures, maxSize } = input
-  const settings: Settings = { ...base, ...given({ geometry, textures, maxSize }) }
+  const { geometry, textures, maxSize, splats } = input
+  const settings: Settings = { ...base, ...given({ geometry, textures, maxSize, splats }) }
   check.oneOf(settings.geometry, ['quantize', 'meshopt', 'auto', false], label('geometry'))
   check.oneOf(settings.textures, ['webp', 'avif', 'ktx2', false], label('textures'))
   if (settings.maxSize !== false) check.positiveInteger(settings.maxSize, label('maxSize'))
+  check.oneOf(settings.splats, ['ply', 'spz', 'auto', false], label('splats'))
   return settings
 }
 
@@ -252,7 +279,6 @@ export function resolveOptions(
   }
   const concurrency = env[`${ENV}CONCURRENCY`]
   return {
-    mode: mode as ModelMode,
     ...settings,
     models,
     environments,
