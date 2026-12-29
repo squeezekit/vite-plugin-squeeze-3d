@@ -1,5 +1,6 @@
 // Builds one page for each engine, and serves them. Every page draws the same model with all
 // settings and compares the pictures: `node playground/build.mjs`, or with the names of engines.
+// `--es` uses this format for workers.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { build, preview } from 'vite'
@@ -19,8 +20,14 @@ const ENGINES = {
   'light-three': 'three',
   'light-babylon': 'babylon',
   'light-playcanvas': 'playcanvas',
+  // These draw in a worker, always with WebGL.
+  'worker-three': 'three',
+  'worker-three-stdlib': 'three',
+  'worker-babylon': 'babylon',
+  'worker-playcanvas': 'playcanvas',
+  'worker-pixi3d': 'pixi3d',
 }
-const chosen = process.argv.slice(2)
+const chosen = process.argv.slice(2).filter((name) => name !== '--es')
 const names = chosen.length > 0 ? chosen : Object.keys(ENGINES)
 
 const drawing = await drawModel({ size: 512, detail: 64 })
@@ -65,7 +72,13 @@ for (const name of names) {
     mode: name,
     configFile: false,
     logLevel: 'info',
-    resolve: { alias: { 'virtual-engine': path.join(root, `engines/${name}.js`) } },
+    resolve: {
+      alias: {
+        'virtual-engine': path.join(root, `engines/${name.replace(/^worker-.+/, 'in-worker')}.js`),
+        'virtual-worker': path.join(root, `workers/${name.replace('worker-', '')}.js`),
+      },
+    },
+    worker: { format: process.argv.includes('--es') ? 'es' : 'iife' },
     build: {
       outDir: `dist/${name}`,
       target: 'esnext',

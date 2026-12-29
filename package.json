@@ -41,6 +41,7 @@
     "dist",
     "docs",
     "skills",
+    "types",
     "llms.txt",
     "CHANGELOG.md"
   ],
@@ -55,6 +56,9 @@
     "./tools": {
       "types": "./dist/tools.d.ts",
       "default": "./dist/tools.js"
+    },
+    "./client": {
+      "types": "./types/client.d.ts"
     },
     "./package.json": "./package.json"
   },

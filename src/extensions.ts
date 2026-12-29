@@ -75,9 +75,12 @@ function* extensionsIn(value: unknown): Generator<[name: string, data: unknown]>
   }
 }
 
+/** The first extension that glTF Transform would lose. */
+export const foreignExtension = ({ extensionsUsed = [] }: GltfJson): string | undefined =>
+  extensionsUsed.find((name) => !TRANSFORM.has(name))
+
 /** Whether glTF Transform would lose something of a model. */
-export const isForeign = ({ extensionsUsed = [] }: GltfJson): boolean =>
-  extensionsUsed.some((name) => !TRANSFORM.has(name))
+export const isForeign = (json: GltfJson): boolean => foreignExtension(json) !== undefined
 
 /** Whether a model has an extension for which all numbers have to stay the same. */
 export const needsNumbers = ({ extensionsUsed = [] }: GltfJson): boolean =>

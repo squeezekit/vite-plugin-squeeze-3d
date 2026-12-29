@@ -3,11 +3,12 @@ import { ALL_EXTENSIONS, KHRTextureBasisu, EXTTextureAVIF, EXTTextureWebP } from
 import { listTextureSlots } from '@gltf-transform/functions'
 import { MeshoptEncoder } from 'meshoptimizer'
 import { packContainer, parseGlb, type Container, type GltfJson } from './container.ts'
-import { isForeign, unknownExtension } from './extensions.ts'
+import { foreignExtension, isForeign, unknownExtension } from './extensions.ts'
 import { clean, squeezeGeometry } from './geometry.ts'
 import { squeezeInPlace } from './in-place.ts'
 import { measure } from './measure.ts'
 import type { GeometryFormat, ModelFormats } from './options.ts'
+import { simplify } from './simplify.ts'
 import { TEXTURE_EXTENSIONS, THUMBNAIL, memoryOf, type TextureInput, type TextureResult } from './textures.ts'
 
 /**
@@ -160,7 +161,8 @@ async function squeezeAll(
   container: Container,
   settings: ModelFormats,
   squeeze: SqueezeTexture,
-): Promise<[Uint8Array, TextureResult[]]> {
+  far: number | undefined,
+): Promise<[Uint8Array, TextureResult[], notes: string[]]> {
   await MeshoptEncoder.ready
   const io = new NodeIO()
     .setLogger(silent)
@@ -168,7 +170,9 @@ async function squeezeAll(
     .registerDependencies({ 'meshopt.encoder': MeshoptEncoder })
   const document = (await io.readBinary(packContainer(container, new Map(), {}))).setLogger(silent)
   await clean(document)
+  let notes: string[] = []
   if (settings.geometry) {
+    if (far) notes = await simplify(document, far)
     await squeezeGeometry(document, settings.geometry)
     await clean(document)
   }
@@ -201,33 +205,38 @@ async function squeezeAll(
     }
     buffer.dispose()
   }
-  return [await io.writeBinary(document), results]
+  return [await io.writeBinary(document), results, notes]
 }
 
 /** Texture memory of the original file. */
 export type OriginalMemory = (data: Uint8Array) => Promise<number>
 
+/** With `far`, it creates a copy with fewer triangles, for when the model is up to this many pixels large. */
 export async function squeezeModel(
   container: Container,
   settings: ModelFormats,
   squeeze: SqueezeTexture,
   originalMemory: OriginalMemory,
+  far?: number,
 ): Promise<SqueezedModel> {
   const { json, images, bytes } = container
   let reason = limitation(json)
-  let result: [Uint8Array, TextureResult[]]
+  let result: [Uint8Array, TextureResult[], notes?: string[]]
   if (reason) result = await squeezeTextures(container, squeeze)
   else if (isForeign(json)) {
     const { geometry } = settings
     const smaller = geometry && (await shrink(container, geometry))
     if (typeof smaller === 'string') reason = smaller
     result = await squeezeTextures(typeof smaller === 'object' ? smaller : container, squeeze)
-  } else result = await squeezeAll(container, settings, squeeze)
-  const [data, results] = result
+  } else result = await squeezeAll(container, settings, squeeze, far)
+  const [data, results, notes = []] = result
 
-  const notes: string[] = []
   if (reason) notes.push(`Only its textures were changed, because ${reason}.`)
-  const reduced = results.filter(({ from }) => from)
+  else if (far && isForeign(json)) {
+    notes.push(`It kept all triangles, because it uses ${foreignExtension(json)}.`)
+  }
+  // Copies always have small textures.
+  const reduced = far ? [] : results.filter(({ from }) => from)
   if (reduced.length > 0) {
     const largest = Math.max(...reduced.map(({ from }) => Math.max(from!.width, from!.height)))
     notes.push(

@@ -11,6 +11,7 @@ describe('options', () => {
       geometry: 'quantize',
       textures: 'webp',
       maxSize: 2048,
+      far: 100,
       splats: 'auto',
       models: [],
       environments: [],
@@ -35,6 +36,8 @@ describe('options', () => {
     [{ geometry: 'draco' }, '"geometry" must be one of'],
     [{ textures: true }, '"textures" must be one of'],
     [{ maxSize: 0 }, '"maxSize" must be a positive whole number'],
+    [{ far: true }, '"far" must be a positive whole number'],
+    [{ models: { '*.glb': { far: 0 } } }, '"far" of "*.glb" must be a positive whole number'],
     [{ splats: 'sog' }, '"splats" must be one of "ply", "spz", "auto"'],
     [{ models: { '*.ply': { splats: true } } }, '"splats" of "*.ply" must be one of'],
     [{ engine: 'unity' }, '"engine" must be one of'],
@@ -60,23 +63,24 @@ describe('options', () => {
   it('passes the general settings on to models', () => {
     const { models } = resolve({
       maxSize: 1024,
+      far: 60,
       textures: false,
       splats: 'ply',
       models: {
         'a.glb': { geometry: false },
         'b.glb': { mode: 'full' },
-        'c.glb': { mode: 'safe', maxSize: 64 },
+        'c.glb': { mode: 'safe', maxSize: 64, far: 20 },
         'd.ply': { splats: 'spz' },
         'e.ply': { mode: 'small' },
       },
     })
     expect(models.map(({ pattern }) => pattern)).toEqual(['a.glb', 'b.glb', 'c.glb', 'd.ply', 'e.ply'])
     expect(models.map(({ settings }) => settings)).toEqual([
-      { geometry: false, textures: false, maxSize: 1024, splats: 'ply', mode: 'safe' },
-      { geometry: 'meshopt', textures: 'ktx2', maxSize: 1024, splats: 'auto', mode: 'full' },
-      { geometry: 'quantize', textures: 'webp', maxSize: 64, splats: 'auto', mode: 'safe' },
-      { geometry: 'quantize', textures: false, maxSize: 1024, splats: 'spz', mode: 'safe' },
-      { geometry: 'auto', textures: 'webp', maxSize: 1024, splats: 'auto', mode: 'small' },
+      { geometry: false, textures: false, maxSize: 1024, far: 60, splats: 'ply', mode: 'safe' },
+      { geometry: 'meshopt', textures: 'ktx2', maxSize: 1024, far: 60, splats: 'auto', mode: 'full' },
+      { geometry: 'quantize', textures: 'webp', maxSize: 64, far: 20, splats: 'auto', mode: 'safe' },
+      { geometry: 'quantize', textures: false, maxSize: 1024, far: 60, splats: 'spz', mode: 'safe' },
+      { geometry: 'auto', textures: 'webp', maxSize: 1024, far: 60, splats: 'auto', mode: 'small' },
     ])
   })
 
@@ -105,11 +109,12 @@ describe('options', () => {
     expect(resolve({}, { SQUEEZEKIT_3D_DISABLE: '1' }).disabled).toBe(true)
   })
 
-  it('returns three plugins', () => {
+  it('returns four plugins', () => {
     expect(squeeze3D().map(({ name }) => name)).toEqual([
       '@squeezekit/vite-plugin-squeeze-3d',
       '@squeezekit/vite-plugin-squeeze-3d:decoders',
       '@squeezekit/vite-plugin-squeeze-3d:output',
+      '@squeezekit/vite-plugin-squeeze-3d:workers',
     ])
   })
 })

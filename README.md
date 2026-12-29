@@ -36,9 +36,10 @@ It needs Vite 8 or later (or Vite+) and Node.js 26 or later.
 - **Packs `.gltf` files.** A model with many files becomes one `.glb` file.
 - **Makes light smaller too.** `.hdr` and `.exr` files keep their format, so your loader still opens them. Without any setup, nothing in the light changes.
 - **Makes Gaussian splats smaller.** A scan in a `.ply` file gets about 70% smaller, and keeps its name. Spark, Babylon.js, PlayCanvas and GaussianSplats3D open it as before.
+- **Creates copies for far away.** `./robot.glb?url&far` is a second file with [fewer triangles and smaller textures](docs/how-it-works.md#copies-for-far-away). You show it when the model is small on the screen.
 - **Tells you what a model costs.** Size, memory on the graphics card, triangles and draw calls.
 
-It works with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files in `public/`. The poster, light and background of `<model-viewer>` can also be next to your page. `vite dev` uses the original files.
+It works with `?url`, `import.meta.glob`, `new URL(…, import.meta.url)`, `<model-viewer>` in HTML, and files in `public/`, also [in workers](docs/how-it-works.md#workers). The poster, light and background of `<model-viewer>` can also be next to your page. `vite dev` uses the original files.
 
 ## Three modes
 
@@ -124,10 +125,7 @@ There is also an [llms.txt](llms.txt) with a short summary and links to all docu
 
 ## Roadmap
 
-Ideas for the next versions. They have no dates yet, and the order can change. If you need one of them, or something else, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
-
-- **Fewer triangles far away.** Create simpler copies of a model for when it is small on the screen (LOD).
-- **Workers.** Connect the decoders there too, and not only in the page.
+Everything that was planned here is done. If you need something else, please [open an issue](https://github.com/squeezekit/vite-plugin-squeeze-3d/issues).
 
 ## Contributing
 

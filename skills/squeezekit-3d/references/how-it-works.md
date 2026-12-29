@@ -9,6 +9,65 @@
 
 Nothing changes in `vite dev`.
 
+## Copies for far away
+
+A model that is small on the screen does not need all of its triangles. Add `far` to an import, and you get the URL of a second file with fewer triangles and smaller textures:
+
+```js
+import robotUrl from './robot.glb?url'
+import robotFarUrl from './robot.glb?url&far'
+```
+
+Your code decides when to show which one. In three.js, `LOD` does this:
+
+```js
+import { Box3, LOD, MathUtils, Vector3 } from 'three'
+
+const lod = new LOD()
+scene.add(lod)
+
+// The copy is small, so the game can start with it.
+const far = await loader.loadAsync(robotFarUrl)
+const size = Math.max(...new Box3().setFromObject(far.scene).getSize(new Vector3()).toArray())
+// From here on, the model has less than 100 pixels on the screen.
+const angle = MathUtils.degToRad(camera.fov / 2)
+const distance = (size * renderer.domElement.height) / 100 / 2 / Math.tan(angle)
+lod.addLevel(far.scene, distance)
+
+const near = await loader.loadAsync(robotUrl)
+lod.addLevel(near.scene, 0)
+```
+
+In Babylon.js, load both, and choose before each picture:
+
+```js
+scene.onBeforeRenderObservable.add(() => {
+  const isFar = Vector3.Distance(camera.globalPosition, near.absolutePosition) > distance
+  near.setEnabled(!isFar)
+  far.setEnabled(isFar)
+})
+```
+
+In PlayCanvas, do the same with `entity.enabled`. If a model never comes close, only import its copy.
+
+**What it saves.** We measured five models with 23,000 to 96,000 triangles. Their copies have 74% to 94% fewer triangles, and the files are 69% to 94% smaller than the normal ones. Four of them need less than a fifth of the memory on the graphics card.
+
+**What it does not save.** A copy has as many draw calls as the model. With 400 models on the screen, three.js on an Apple M5 needed 43% and 33% less time for two models with 7 and 3 draw calls. With 100 models that have 20 to 141 draw calls each, it needed 0% to 13% less, because the engine was busy with the draw calls. The [report](options.md#report) shows both numbers. Copies help most when a model has many triangles and few draw calls, or when the download or the memory matters.
+
+**What stays.** Names, nodes, bones, morph targets, materials and animations are the same in both files. Elbows can still bend, and parts that touch each other stay together. If a model moves, play the same animation in both.
+
+**The size.** A copy is made for up to 100 pixels on the screen, for the longest side of the whole model without an animation. The option [`far`](options.md#far) changes this, also for single models. Screens with a high resolution have more pixels, so use the height of the canvas and not of the page.
+
+**Models that keep their triangles.** In [avatars](#avatars-and-other-extensions), in models with other extensions from the list there, and in models that are already compressed, only the textures get smaller. The same is true for `geometry: false`. Parts without normals, or with their own attributes such as `_BARYCENTRIC`, keep their triangles too. The report says so.
+
+**Where it works.** In imports, in `import.meta.glob` with `query: '?url&far'`, in `new URL('./robot.glb?far', import.meta.url)`, and in workers. Files in `public/` get no copies. In `vite dev`, the URL opens the original. TypeScript needs these types, next to `vite/client`:
+
+```ts
+/// <reference types="@squeezekit/vite-plugin-squeeze-3d/client" />
+```
+
+**Copies in one file.** glTF has the extension `MSFT_lod` for this, and the plugin does not write it. three.js, PlayCanvas and `<model-viewer>` ignore it. Babylon.js uses it to show something early, and then always replaces it with the full model.
+
 ## Avatars and other extensions
 
 VRM adds bones, expressions, spring bones and toon materials to a glTF file. It refers to nodes, vertices, morph targets, materials and textures by their number. So the plugin works in another way here: **every number stays**, and only the way to store the data changes.
@@ -84,6 +143,23 @@ The plugin looks for these viewers in your `package.json`. If there are several,
 
 If you set a decoder yourself, yours is used. In dev, your models are the originals and need no decoder.
 
+The plugin never writes Draco. If your own models use it, set up its decoder as always.
+
+## Workers
+
+A game can draw in a worker with `OffscreenCanvas`, or load its models there, so that the page stays fast. The plugin also changes the files that the code of a worker loads, and connects the decoders there. You add nothing to `worker.plugins`. A file that the page and a worker use is created once.
+
+This works with three.js, `three-stdlib`, Babylon.js, PlayCanvas and PixiJS 3D, in `new Worker(new URL('./game.js', import.meta.url), { type: 'module' })` and in `./game.js?worker`, with both values of `worker.format`. Files in `public/` work in the page and in workers at the same time.
+
+**Two kinds of workers cannot use KTX2.** Meshopt works in both.
+
+- An import that ends with `?worker&inline` puts the worker into another script. It has no address, so it cannot load the decoder, unless your [`base`](https://vite.dev/config/shared-options#base) is a whole URL.
+- A `SharedWorker` cannot start other workers in Chrome and Edge, and the decoders need that.
+
+If such a worker opens models, those that it imports and those in `public/` get WebP textures and not KTX2. The build prints a warning with their names. For models that the page imports and sends to the worker, set [`textures`](options.md#textures) to `'webp'`.
+
+**Workers without an engine.** If your own code reads a model or a file with splats in a worker, it has to understand the new file. The report names such files. Use [`exclude`](options.md#exclude) for them. Nothing has to change when the worker only downloads a file and sends it to an engine in the page.
+
 ## What to know
 
 **Size or memory.** A texture with 2048×2048 pixels needs 22 MB on the graphics card, no matter how small the PNG, WebP or AVIF file is. As KTX2 it needs 6 MB. The download is often larger, though. If the download matters most, use `mode: 'small'`.
@@ -101,8 +177,6 @@ Write paths that are relative or start with `/`. Aliases such as `@/robot.glb` d
 **`.gltf` files in `public/`.** They keep their URL and get a new `.bin` file. The files that they used before stay in the output, because something else may need them.
 
 **Models that are only partly changed.** If triangles are already compressed with Draco or Meshopt, or a model uses an [extension](#avatars-and-other-extensions) that the plugin does not know, only its textures change. The same is true when some nodes are in no scene. The report says so.
-
-**Workers.** Models and splats work in workers, but decoders are only connected in the page itself.
 
 **Small models.** Vite puts files under 4 kB into the script. The plugin leaves them alone.
 

@@ -43,6 +43,13 @@ export interface ModelSettings {
    */
   maxSize?: number | false
   /**
+   * The size for which `import url from './robot.glb?url&far'` creates a copy of a model: up to this many
+   * pixels on the screen, for its longest side. The copy has fewer triangles and smaller textures, and
+   * your code shows it far away. Larger numbers keep more triangles.
+   * @default 100
+   */
+  far?: number
+  /**
    * How Gaussian splats in `.ply` files are stored. `false` leaves them as they are.
    *
    * - `'ply'` is the compressed `.ply` format of PlayCanvas. Spark, Babylon.js, PlayCanvas and
@@ -128,6 +135,8 @@ export interface ModelFormats {
 }
 
 export interface Settings extends ModelFormats {
+  /** The size of copies for far away, in pixels on the screen. */
+  far: number
   splats: SplatsFormat | false
   /** What `'auto'` may use for splats. */
   mode: ModelMode
@@ -176,7 +185,7 @@ const DEFAULT_ENCODE = {
   avif: { quality: 60, effort: 4 },
 }
 
-const MODEL_KEYS = ['mode', 'geometry', 'textures', 'maxSize', 'splats'] as const
+const MODEL_KEYS = ['mode', 'geometry', 'textures', 'maxSize', 'far', 'splats'] as const
 /** What happens to environment maps without settings. */
 export const LOSSLESS: ResolvedEnvironment = { maxSize: false, lossy: false }
 /** The names of all options. */
@@ -207,16 +216,18 @@ function parseSettings(
   // A mode for one model wins over the formats for all models.
   const base: Settings = {
     maxSize: 2048,
+    far: 100,
     splats: 'auto',
     mode,
     ...(parent && !input.mode ? parent : BY_MODE[mode]),
   }
-  if (parent) base.maxSize = parent.maxSize
-  const { geometry, textures, maxSize, splats } = input
-  const settings: Settings = { ...base, ...given({ geometry, textures, maxSize, splats }) }
+  if (parent) Object.assign(base, { maxSize: parent.maxSize, far: parent.far })
+  const { geometry, textures, maxSize, far, splats } = input
+  const settings: Settings = { ...base, ...given({ geometry, textures, maxSize, far, splats }) }
   check.oneOf(settings.geometry, ['quantize', 'meshopt', 'auto', false], label('geometry'))
   check.oneOf(settings.textures, ['webp', 'avif', 'ktx2', false], label('textures'))
   if (settings.maxSize !== false) check.positiveInteger(settings.maxSize, label('maxSize'))
+  check.positiveInteger(settings.far, label('far'))
   check.oneOf(settings.splats, ['ply', 'spz', 'auto', false], label('splats'))
   return settings
 }

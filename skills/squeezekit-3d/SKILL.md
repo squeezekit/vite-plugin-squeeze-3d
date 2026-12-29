@@ -38,6 +38,7 @@ Start without options. The defaults suit most projects.
 | Less memory on the graphics card        | `mode: 'full'`                                                 |
 | Sharper textures for one model          | `models: { '**/hero.glb': { maxSize: 4096 } }`                 |
 | Smaller textures in the background      | `models: { '**/background/*.glb': { maxSize: 512 } }`          |
+| Fewer triangles far away                | Import `./robot.glb?url&far`, and switch in the code           |
 | Leave triangles or textures alone       | `geometry: false` or `textures: false`                         |
 | An engine that is not in `package.json` | `engine: 'three'`                                              |
 | Leave a model alone                     | `exclude: '**/avatar.vrm'`                                     |
@@ -53,6 +54,9 @@ Read [references/options.md](references/options.md) for every option, its type a
 ## Common mistakes
 
 - Setting up `MeshoptDecoder` or `KTX2Loader` by hand for this plugin. It connects them itself. If the project already does it, that keeps working.
+- Expecting copies for far away to appear by themselves. The code has to import `./robot.glb?url&far` and choose by the distance, for example with `LOD` of three.js. They help when a model has many triangles and few draw calls. Read the verbose report first.
+- Adding `squeeze3D()` to `worker.plugins`. The plugin does this itself. Models, splats and decoders work in workers without any setup.
+- Using `mode: 'full'` for models that a `SharedWorker` or a worker with `?worker&inline` opens. It cannot use the decoder for KTX2. Use `new Worker(new URL('…', import.meta.url))`.
 - Expecting `mode: 'full'` to make the download smaller. KTX2 files are often larger than WebP. They save memory.
 - Looking for smaller models in `vite dev`. They are only created in a build.
 - Changing the color of one mesh and seeing others change too. Equal materials are shared, so clone the material first.

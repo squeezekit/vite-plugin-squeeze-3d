@@ -46,11 +46,14 @@ import { Workers } from './workers.ts'
 const VERSION = 1
 /** The same for models that change in place, because of an extension such as VRM. */
 const IN_PLACE_VERSION = 1
+/** The same for copies that are shown far away. */
+const FAR_VERSION = 1
 /** The same for environment maps. */
 const ENVIRONMENT_VERSION = 1
 /** The same for Gaussian splats. */
 const SPLATS_VERSION = 1
 
+export const MODEL = /\.(?:glb|gltf|vrma?)$/
 export const ENVIRONMENT = /\.(?:hdr|exr)$/
 /** Gaussian splats, but also many other things. */
 const PLY = /\.ply$/
@@ -84,19 +87,28 @@ type SplatsSummary = KeptSplats | Omit<SqueezedSplats, 'data'>
  */
 const created = new Set<string>()
 
+export interface SqueezeOptions {
+  /** The new file gets the same URL, so it needs a format that everybody expects there. */
+  keepName?: boolean
+  /** The decoders that work where the model is used. Without this, all of them do. */
+  decoders?: DecoderNeeds
+  /** Creates a copy of a model that code shows far away. */
+  far?: boolean
+}
+
 /** Everything that the steps of one build share. */
 export interface Context {
   config: ResolvedConfig
   report: Report
   cache: Cache
-  /** The engines that need decoders. Empty when no model needs them. */
+  /** The engines of the project. */
   engines: Engine[]
+  /** The decoders that models need. */
   needs: DecoderNeeds
-  /**
-   * Creates a smaller model, environment map or file with splats. Without one, the original stays.
-   * With `keepName`, the format has to be one for the same URL.
-   */
-  squeeze(file: string, keepName?: boolean): Promise<string | undefined>
+  /** Creates a smaller model, environment map or file with splats. Without one, the original stays. */
+  squeeze(file: string, options?: SqueezeOptions): Promise<string | undefined>
+  /** The decoders that a model needs in a page. */
+  decodersOf(file: string): DecoderNeeds
   /** Whether Vite puts a file into the script that uses it. */
   inlines(file: string): Promise<boolean>
   /** The files next to a `.gltf` file that it needs. */
@@ -108,6 +120,19 @@ export interface Context {
 const needsOf = (settings: Settings[]): DecoderNeeds => ({
   meshopt: settings.some(({ geometry }) => geometry === 'meshopt'),
   ktx2: settings.some(({ textures }) => textures === 'ktx2'),
+})
+
+/** The same settings, without the decoders that do not work where a model is used. */
+const settingsWith = (settings: Settings, { meshopt, ktx2 }: DecoderNeeds): Settings => ({
+  ...settings,
+  ...(!meshopt && settings.geometry === 'meshopt' && { geometry: 'quantize' }),
+  ...(!ktx2 && settings.textures === 'ktx2' && { textures: 'webp' }),
+})
+
+/** A copy that is shown far away. Two pixels of a texture for each on the screen are enough. */
+const settingsForFar = (settings: Settings): Settings => ({
+  ...settings,
+  maxSize: Math.min(settings.maxSize || Infinity, 2 ** Math.ceil(Math.log2(settings.far * 2))),
 })
 
 /** Nobody can open these models. This is only an error when there are any. */
@@ -158,8 +183,8 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     matches: createFilter(pattern, null, { resolve: root }),
     settings,
   }))
-  const { geometry, textures, maxSize, splats, mode } = known(options)
-  const general: Settings = { geometry, textures, maxSize, splats, mode }
+  const { geometry, textures, maxSize, far, splats, mode } = known(options)
+  const general: Settings = { geometry, textures, maxSize, far, splats, mode }
   const settingsFor = (file: string): Settings =>
     special.find(({ matches }) => matches(file))?.settings ?? general
   const all = [general, ...special.map(({ settings }) => settings)]
@@ -197,11 +222,17 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
   const models = new Map<string, Promise<string | undefined>>()
   const resources = new Map<string, string[]>()
 
-  const run = async (file: string): Promise<string | undefined> => {
+  /** `title` is the end of the name in the report. */
+  const run = async (
+    file: string,
+    own: Settings,
+    title: string,
+    isFar: boolean,
+  ): Promise<string | undefined> => {
     const container = await readContainer(file)
     resources.set(file, container.resources)
     // Only what changes a model may change the name of its file in the cache.
-    const { splats: _splats, mode: _mode, ...settings } = settingsFor(file)
+    const { splats: _splats, mode: _mode, far: pixels, ...settings } = own
     if (engines.length === 0 && (settings.geometry === 'meshopt' || settings.textures === 'ktx2')) {
       throw missingEngine()
     }
@@ -210,6 +241,7 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
       ...container.parts,
       fingerprint([VERSION, QUALITY_VERSION, TOOLS, settings, encode, chosen, opaqueKtx2Only]),
       ...(needsNumbers(container.json) ? [fingerprint(['numbers', IN_PLACE_VERSION])] : []),
+      ...(isFar ? [fingerprint(['far', FAR_VERSION, pixels])] : []),
     )
     const name = `${safeStem(file, 'model')}${AVATAR.test(file) ? path.extname(file) : '.glb'}`
     const [known, about] = await Promise.all([cache.find(key, name), cache.find(key, 'about.json')])
@@ -225,6 +257,7 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
         settings,
         (input) => squeezeTexture(input, settings, tools),
         async (data) => (await measureTexture(data))?.memory ?? 0,
+        isFar ? pixels : undefined,
       )
       summary = { before: result.before, after: result.after, notes: result.notes }
       model = await cache.store(key, name, async () => result.data)
@@ -232,6 +265,10 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     }
     created.add(path.normalize(model.file))
     setOrigin(model.file, file)
+    if (isFar) {
+      report.copy(file, { ...summary, cached: model.cached }, title)
+      return model.file
+    }
     report.variant(model.file, model.cached)
     // KTX2 can need more bytes, but much less memory. A `.gltf` file only works in one piece.
     const better =
@@ -239,11 +276,11 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
       summary.after.memory < summary.before.memory * 0.9 ||
       container.resources.length > 0
     if (!better) {
-      report.optimized(file, { before: summary.before, after: summary.before, notes: [] })
+      report.optimized(file, { before: summary.before, after: summary.before, notes: [] }, title)
       report.skipped(report.relative(file), '', 'it cannot get smaller')
       return undefined
     }
-    report.optimized(file, summary)
+    report.optimized(file, summary, title)
     return model.file
   }
 
@@ -340,17 +377,26 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
     config,
     report,
     cache,
-    engines: needs.meshopt || needs.ktx2 ? engines : [],
+    engines,
     needs,
-    squeeze(file, keepName = false) {
+    squeeze(file, { keepName = false, decoders, far = false } = {}) {
       if (created.has(path.normalize(file)) || !accepts(file)) return Promise.resolve(undefined)
       const isPly = PLY.test(file)
-      const id = isPly && keepName ? `${file}?` : file
+      const isLight = ENVIRONMENT.test(file)
+      const isFar = far && MODEL.test(file)
+      const settings = isFar ? settingsForFar(settingsFor(file)) : settingsFor(file)
+      const own = decoders ? settingsWith(settings, decoders) : settings
+      const isOther =
+        MODEL.test(file) && (own.geometry !== settings.geometry || own.textures !== settings.textures)
+      const id =
+        (isPly && keepName ? `${file}?` : isOther ? `${file}?${own.geometry}-${own.textures}` : file) +
+        (isFar ? '?far' : '')
       let model = models.get(id)
       if (!model) {
-        const isLight = ENVIRONMENT.test(file)
+        // The page can use the same model with a decoder.
+        const title = isOther && !keepName ? ' for a worker' : ''
         const start = (): Promise<string | undefined> =>
-          isPly ? runSplats(file, keepName) : isLight ? runEnvironment(file) : run(file)
+          isPly ? runSplats(file, keepName) : isLight ? runEnvironment(file) : run(file, own, title, isFar)
         model = inSlot(isPly ? splatSlots : slots, start).catch((error: unknown) => {
           const reason = error instanceof Error ? error.message : String(error)
           const what = isPly ? 'file with splats' : isLight ? 'environment map' : 'model'
@@ -366,6 +412,7 @@ export function createContext(options: ResolvedOptions, config: ResolvedConfig):
       }
       return model
     },
+    decodersOf: (file) => needsOf([settingsFor(file)]),
     async inlines(file) {
       // Without its other files, a `.gltf` file is worth nothing inside of a script.
       if (file.endsWith('.gltf')) return false

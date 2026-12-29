@@ -20,11 +20,15 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 
 | File                        | Task                                                                            |
 | --------------------------- | ------------------------------------------------------------------------------- |
-| `src/index.ts`              | Entry. Returns three Vite plugins: models, decoders and output                  |
+| `src/index.ts`              | Entry. Returns four Vite plugins: models, decoders, output and workers          |
+| `src/code.ts`               | Replaces files in scripts, and connects decoders, in a page and in its workers  |
+| `src/web-workers.ts`        | Gives plugins to the builds of workers, and remembers what the page has to know |
 | `src/options.ts`            | Option types with their editor documentation, defaults and checks               |
 | `src/context.ts`            | What the steps share in one build, the cache, and when an original stays        |
 | `src/model.ts`              | The steps for one model                                                         |
 | `src/container.ts`          | Reads and writes GLB files, and replaces only their textures                    |
+| `types/client.d.ts`         | Types for imports with `?url&far`, published as it is                           |
+| `src/simplify.ts`           | Removes triangles for copies that are shown far away                            |
 | `src/geometry.ts`           | Removes unused data, and shrinks triangles and animations                       |
 | `src/extensions.ts`         | Which extensions are known, and which data of a file belongs to them            |
 | `src/in-place.ts`           | Shrinks avatars and others in which every number has to stay                    |
@@ -43,7 +47,7 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 | `src/splats.ts`             | Reads splats, orders them, and writes compressed `.ply` and `.spz` files        |
 | `src/splats-worker.ts`      | The same, in a worker                                                           |
 | `src/viewers.ts`            | Which programs draw splats, and which formats they read                         |
-| `src/workers.ts`            | Starts workers, and gives them work                                             |
+| `src/workers.ts`            | Starts workers of Node.js for the encoders, and gives them work                 |
 | `src/measure.ts`            | Counts triangles, draw calls and memory                                         |
 | `src/tools.ts`              | What `@squeezekit/vite-plugin-squeeze` uses from this package                   |
 | `src/html.ts`               | Uses the smaller files in `<model-viewer>`, and lets Vite copy the rest         |
@@ -84,7 +88,15 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Textures with numbers have to be lossless, and color profiles have to be ignored, as engines do. AVIF is larger than WebP without loss.
 - PixiJS 3D shows transparent KTX2 textures too bright, and PlayCanvas cannot read AVIF. `src/engines/` has these facts.
 - three.js calls `load` or `parse` of its KTX2 loader, and older or newer versions may differ. That is why the wrapper detects formats when somebody reads `workerConfig`.
-- `<model-viewer>` adds the names of the files to the place of its KTX2 transcoder. `folder` in `src/index.ts` keeps these names. The package needs another version of three.js than our tests, so `test/model-viewer.test.ts` uses a small copy of its entry. Try the real one in an own folder after changes.
+- `?url&far` has to stay in the id until the first instance of the plugin answers. Core functions do not know this question, so `src/code.ts` removes it before it calls them.
+- meshoptimizer only looks at a model without movement. A straight arm has no curves, and would lose the corners at its elbow. That is why `src/simplify.ts` also compares bones and morph targets. The tests bend and change models, and measure the distance between both surfaces.
+- In `src/simplify.ts`, everything is measured in pixels of the whole model, and never in parts of a mesh. A corner at an open edge that touches another part never goes away, or there would be a gap.
+- Raise `FAR_VERSION` in `src/context.ts` when `src/simplify.ts` gives other files. Look at pictures of real characters first. With an error of one pixel, skin shows through clothes.
+- Vite builds each worker alone, before it writes the page, and only with the plugins in `worker.plugins`. They share the context of the page, so each file is created and reported once. With `vite build --watch`, a worker that did not change is not built again.
+- A worker with `?worker&inline` has no address. A URL of the build throws an error before its first line runs. A `SharedWorker` cannot start other workers in Chrome. So both get no decoder for KTX2, and their models get another texture format.
+- The wrapper of an engine can be different in a worker, see `isWorker`. three.js needs `OffscreenCanvas` there, Babylon.js cannot use `importScripts()` in module workers, and `three-stdlib` asks an `<img>` element about WebP, also with `mode: 'safe'`. After changes, open the `worker-` pages of the playground, which draw in a worker. `--es` builds them with the other `worker.format`.
+- `@squeezekit/vite-plugin-squeeze` can give our plugins to workers itself, under names that end with `:worker`. Then ours do nothing there, or files and decoders would be there twice.
+- `<model-viewer>` adds the names of the files to the place of its KTX2 transcoder. `folder` in `src/code.ts` keeps these names. The package needs another version of three.js than our tests, so `test/model-viewer.test.ts` uses a small copy of its entry. Try the real one in an own folder after changes.
 - Vite only takes over URLs of `<model-viewer>` that end with `?no-inline`. All others can belong to a server, and would stop the build.
 - `<model-viewer>` only opens a file as HDR when its URL ends with `.hdr`. A `data:` URL does not, so small files have to stay files too.
 - Babylon.js loads a script from a CDN for `.exr` files with ZIP, and cannot open tiles. `zipNeedsCdn` in `src/engines/` keeps new files away from that.

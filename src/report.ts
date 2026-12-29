@@ -11,6 +11,10 @@ interface Entry {
   notes: string[]
 }
 
+interface CopyEntry extends Entry {
+  cached: boolean
+}
+
 interface EnvironmentEntry {
   before: EnvironmentStats
   after: EnvironmentStats
@@ -47,6 +51,7 @@ const sizeOf = ({ width, height }: EnvironmentStats): string => `${width}x${heig
 /** Collects what happened during a build and prints it once at the end. */
 export class Report extends Messages {
   readonly #models = new Map<string, Entry>()
+  readonly #copies = new Map<string, CopyEntry>()
   readonly #environments = new Map<string, EnvironmentEntry>()
   readonly #splats = new Map<string, SplatsEntry>()
 
@@ -54,8 +59,13 @@ export class Report extends Messages {
     super(NAME, root, logger, level)
   }
 
-  optimized(file: string, entry: Entry): void {
-    this.#models.set(this.relative(file), entry)
+  optimized(file: string, entry: Entry, title = ''): void {
+    this.#models.set(`${this.relative(file)}${title}`, entry)
+  }
+
+  /** A copy that is shown far away. It is an additional file, so it saves no download. */
+  copy(file: string, entry: CopyEntry, title = ''): void {
+    this.#copies.set(`${this.relative(file)}${title}`, entry)
   }
 
   environment(file: string, entry: EnvironmentEntry): void {
@@ -66,10 +76,20 @@ export class Report extends Messages {
     this.#splats.set(this.relative(file), entry)
   }
 
+  /** Adds a sentence to a file that is already in the report. */
+  note(file: string, text: string): void {
+    const name = this.relative(file)
+    for (const entries of [this.#models, this.#copies, this.#splats] as Map<string, { notes: string[] }>[]) {
+      const entry = entries.get(name)
+      if (entry) entries.set(name, { ...entry, notes: [...new Set([...entry.notes, text])] })
+    }
+  }
+
   print(): void {
+    const copies = [...this.#copies].toSorted(([a], [b]) => (a < b ? -1 : 1))
     const environments = [...this.#environments].toSorted(([a], [b]) => (a < b ? -1 : 1))
     const splats = [...this.#splats].toSorted(([a], [b]) => (a < b ? -1 : 1))
-    const found = this.#models.size + environments.length + splats.length
+    const found = this.#models.size + copies.length + environments.length + splats.length
     if (this.level !== false && found + this.reasons.size > 0) {
       const entries = [...this.#models].toSorted(([a], [b]) => (a < b ? -1 : 1))
       const sum = (when: 'before' | 'after', key: keyof ModelStats): number =>
@@ -93,6 +113,28 @@ export class Report extends Messages {
                 `memory ${change(before.memory, after.memory, formatBytes)}, ` +
                 `${change(before.triangles, after.triangles, thousands)} triangles, ` +
                 `${change(before.drawCalls, after.drawCalls, String)} draw calls`
+            : `  ${file}`,
+        )
+        for (const note of notes) lines.push(`    ${note}`)
+      }
+      if (copies.length > 0) {
+        const total = (when: 'before' | 'after', key: keyof ModelStats): number =>
+          copies.reduce((sum, [, entry]) => sum + entry[when][key], 0)
+        const cached = copies.filter(([, entry]) => entry.cached).length
+        lines.push(
+          `${lines.length > 0 ? '  ' : ''}${copies.length === 1 ? '1 copy' : `${copies.length} copies`} for far away, ` +
+            `${formatBytes(total('after', 'bytes'))}, ` +
+            `${change(total('before', 'triangles'), total('after', 'triangles'), thousands)} triangles, ` +
+            `${copies.length - cached} created, ${cached} from cache`,
+        )
+      }
+      for (const [file, { before, after, notes }] of copies) {
+        if (!verbose && notes.length === 0) continue
+        lines.push(
+          verbose
+            ? `  ${file}  ${formatBytes(after.bytes)}, ` +
+                `memory ${change(before.memory, after.memory, formatBytes)}, ` +
+                `${change(before.triangles, after.triangles, thousands)} triangles`
             : `  ${file}`,
         )
         for (const note of notes) lines.push(`    ${note}`)
@@ -133,6 +175,7 @@ export class Report extends Messages {
       if (found > 0 || verbose) this.info(lines.join('\n'))
     }
     this.#models.clear()
+    this.#copies.clear()
     this.#environments.clear()
     this.#splats.clear()
     this.clear()

@@ -22,6 +22,8 @@ export interface EngineTools {
   /** A folder with decoders that this package brings along. */
   ownDir(name: 'babylon' | 'basis'): string
   needs: DecoderNeeds
+  /** Whether the code runs in a worker. It has no `document` there. */
+  isWorker: boolean
 }
 
 /** What the plugin has to know about an engine. */
@@ -33,6 +35,8 @@ export interface Engine {
   avif: boolean
   /** Shows transparent KTX2 textures too bright. */
   opaqueKtx2Only?: boolean
+  /** Draws into an element, so nothing in a worker can use it. */
+  onlyInPage?: boolean
   /** Loads a script from a CDN to open `.exr` files that use ZIP. */
   zipNeedsCdn?: boolean
   /** Stores light as half floats, and cuts off everything above 65,504. */
@@ -41,6 +45,8 @@ export interface Engine {
   imports: RegExp
   /** The module that needs a decoder, by its path. */
   modules: RegExp
+  /** Modules that need `wrap` in a worker even when no model needs a decoder. */
+  alwaysInWorkers?: RegExp
   /** Writes a module that connects the decoders and then does the same as the original. */
   wrap(original: string, tools: EngineTools): Promise<string>
 }

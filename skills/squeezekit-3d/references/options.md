@@ -50,6 +50,13 @@ Normal maps and other textures with numbers never lose anything with `'webp'` an
 
 The longest side that a texture may have, in pixels. `false` keeps every size. The report lists models with textures that became smaller.
 
+### `far`
+
+**Type:** `number`\
+**Default:** `100`
+
+The size of [copies for far away](how-it-works.md#copies-for-far-away), which you import with `./robot.glb?url&far`. It is the longest side of the model on the screen, in pixels. Up to this size, a copy looks like the model. Larger numbers keep more triangles and larger textures. Without such an import, this option does nothing.
+
 ### `splats`
 
 **Type:** `'ply' | 'spz' | 'auto' | false`\
@@ -67,7 +74,7 @@ How [Gaussian splats](how-it-works.md#gaussian-splats) in `.ply` files are store
 **Type:** `Record<string, ModelSettings>`\
 **Default:** `{}`
 
-Other settings for some models, by a glob. `mode`, `geometry`, `textures`, `maxSize` and `splats` are possible. Everything else comes from the main options. The first glob that matches is used.
+Other settings for some models, by a glob. `mode`, `geometry`, `textures`, `maxSize`, `far` and `splats` are possible. Everything else comes from the main options. The first glob that matches is used.
 
 ```ts
 import squeeze3D from '@squeezekit/vite-plugin-squeeze-3d'
