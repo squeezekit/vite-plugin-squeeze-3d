@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.4.0
 
 - Makes `.vrm` avatars and `.vrma` animations smaller, in imports, `new URL()` and `public/`. Use `exclude: '**/*.{vrm,vrma}'` to leave them alone. See [how it works](docs/how-it-works.md#avatars-and-other-extensions)
 - Models with VRM, physics, sound and other known extensions also get smaller triangles and animations. Before, only their textures changed
