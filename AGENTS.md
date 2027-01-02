@@ -117,7 +117,7 @@ Run `npm run check` and `npm test` before you say that something is done. After 
 - Raise `SPLATS_VERSION` in `src/context.ts` when the same settings give other files with splats.
 - `splats` and `mode` in `Settings` must not be a part of the cache key of a model, or all users encode their models again.
 - The user can have settings for `<model-viewer>` in `html.additionalAssetSources`. Vite would then ignore attributes that are only in ours, so `modelViewerConfig` combines both.
-- Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files.
+- Never depend on `babylonjs-ktx2decoder` or `@babylonjs/ktx2decoder`. They install all of Babylon.js for every user, and pnpm stops with an error because of a script in it. `babylon/` has copies of the files until [this report](https://forum.babylonjs.com/t/babylonjs-ktx2decoder-installs-all-of-babylonjs-115-mb-but-the-decoder-does-not-use-it/65426) is fixed.
 - Babylon.js only knows `EXT_meshopt_compression`, not the newer `KHR_meshopt_compression`.
 - The KTX2 encoder prints a lot, needs one thread and takes seconds. It gives the same bytes on every run, and that must stay so.
 - Raise `VERSION` in `src/context.ts` or `src/textures.ts` when the same options give other files, and `IN_PLACE_VERSION` when only avatars change. While you work on it, delete the cache of the playground (`playground/dist/cache`), or you look at old files.
